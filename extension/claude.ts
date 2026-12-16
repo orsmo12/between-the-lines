@@ -1,7 +1,14 @@
 import { spawn } from 'cross-spawn';
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+/** ב-Windows עוצרים את כל העץ, אחרת claude ממשיך לרוץ מאחורי claude.cmd */
+const stop = (pid: number | undefined, kill: () => void) => process.platform === 'win32' && pid ? void execFile('taskkill', ['/pid', String(pid), '/t', '/f'], () => {}) : kill();
+
+/** עם --output-format json גם השגיאה מגיעה כ-JSON, והטקסט הקריא נמצא ב-result */
+const reason = (so: string, se: string) => { try { const r = JSON.parse(so); if (typeof r.result === 'string' && r.result) return r.result.slice(0, 300); if (r.subtype) return String(r.subtype); } catch { /* לא JSON */ } return (se || so).trim().slice(0, 300) || 'בלי הודעה'; };
 
 export interface Reply { data: unknown; cost: number; ms: number }
 
@@ -16,10 +23,10 @@ export async function askClaude(prompt: string, schema: object, opt: { model?: s
       '--max-budget-usd', String(opt.maxUsd ?? 0.25), '--model', opt.model ?? 'sonnet', '--json-schema', JSON.stringify(schema)];
     const out = await new Promise<string>((ok, no) => {
       const p = spawn('claude', args, { cwd, env: { ...process.env, BTL_INTERNAL: '1' }, windowsHide: true, stdio: 'pipe' });
-      let so = '', se = ''; const timer = setTimeout(() => { p.kill(); no(new Error('Claude לא ענה בזמן')); }, opt.timeoutMs ?? 120_000);
+      let so = '', se = ''; const timer = setTimeout(() => { stop(p.pid, () => p.kill()); no(new Error('Claude לא ענה בזמן')); }, opt.timeoutMs ?? 120_000);
       p.stdout!.setEncoding('utf8').on('data', d => so += d); p.stderr!.setEncoding('utf8').on('data', d => se += d);
       p.on('error', e => { clearTimeout(timer); no((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('הפקודה claude לא נמצאה במחשב') : e); });
-      p.on('close', c => { clearTimeout(timer); c === 0 ? ok(so) : no(new Error(`claude נכשל (${c}): ${(se || so).slice(0, 400)}`)); });
+      p.on('close', c => { clearTimeout(timer); c === 0 ? ok(so) : no(new Error(`Claude לא הצליח לענות: ${reason(so, se)}`)); });
       p.stdin!.on('error', () => {}); p.stdin!.end(prompt);
     });
     const r = JSON.parse(out);

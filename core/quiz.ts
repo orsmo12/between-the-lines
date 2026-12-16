@@ -2,7 +2,7 @@ import type { Graph } from './graph';
 import type { History } from './git';
 import type { Unit } from './types';
 
-export type Template = 'callers' | 'callees' | 'condition' | 'impact' | 'together' | 'importers' | 'depends' | 'defines';
+export type Template = 'callers' | 'callees' | 'condition' | 'impact' | 'together' | 'importers' | 'depends' | 'defines' | 'change';
 export interface Question { template: Template; text: string; options: string[]; answer: number; why: string }
 
 const rng = (seed: string) => { let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; };
@@ -24,6 +24,7 @@ export class Quizzer {
   }
   /** שם שקיים בכמה קבצים (main) מוצג עם הקובץ */
   private label = (u: Unit) => !isFn(u) ? u.file : this.fns.some(x => x.qname === u.qname && x.file !== u.file) ? `${u.qname} (${u.file})` : u.qname;
+  private at = (u: Unit) => { const l = this.label(u); return l.endsWith(')') ? l : `${l} (${u.file})`; };
   private near = (u: Unit, r: () => number) => shuffle(this.fns.filter(x => x.id !== u.id && !this.twice.has(this.label(x)) && ext(x.file) === ext(u.file)), r).sort((a, b) => +(b.file === u.file) - +(a.file === u.file));
 
   /** כל מי שאולי תלוי בצומת, לפי טקסט בלבד. רחב בכוונה */
@@ -46,12 +47,12 @@ export class Quizzer {
       if (t === 'callers') {
         const fnBy = by.filter(x => isFn(x) && this.label(x) !== this.label(u)); if (!fnBy.length) return;
         const c = pick(fnBy), names = new Set(fnBy.map(this.label));
-        return this.make(t, `מי משתמש ב-${u.qname}?`, this.label(c), this.near(u, r).filter(x => !x.words.has(bare(u)) && !names.has(this.label(x))).map(this.label), `${this.label(c)} (${c.file}) משתמש ב-${u.qname}`, r);
+        return this.make(t, `מי משתמש ב-${u.qname}?`, this.label(c), this.near(u, r).filter(x => !x.words.has(bare(u)) && !names.has(this.label(x))).map(this.label), `${this.at(c)} משתמש ב-${u.qname}`, r);
       }
       if (t === 'callees') {
         const o = out.filter(x => this.label(x) !== this.label(u)); if (!o.length) return;
         const c = pick(o);
-        return this.make(t, `באיזו מהפונקציות האלה ${u.qname} נעזרת?`, this.label(c), this.near(u, r).filter(x => !u.words.has(bare(x))).map(this.label), `${u.qname} קוראת ל-${this.label(c)} (${c.file})`, r);
+        return this.make(t, `באיזו מהפונקציות האלה ${u.qname} נעזרת?`, this.label(c), this.near(u, r).filter(x => !u.words.has(bare(x))).map(this.label), `${u.qname} קוראת ל-${this.at(c)}`, r);
       }
       if (t === 'condition') {
         const norm = (s: string) => s.replace(/\s+/g, ''), mine = new Set(u.conditions.map(norm)); if (!mine.size) return;

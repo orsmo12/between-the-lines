@@ -8,6 +8,9 @@ export class Session {
   project!: Project; state!: LearnState; history!: History; quiz!: Quizzer;
   readonly store: Store; private scanner: Scanner;
   private changedEmitter = new vscode.EventEmitter<void>(); readonly onChange = this.changedEmitter.event;
+  private count = { day: '', n: 0 };
+  get calls() { return this.count.day === localDay() ? this.count.n : 0; }
+  set calls(n: number) { this.count = { day: localDay(), n }; }
   private running?: Promise<void>; private again = false;
 
   constructor(readonly root: string, private ctx: vscode.ExtensionContext, readonly log: vscode.LogOutputChannel) {
@@ -40,6 +43,7 @@ export class Session {
     this.state = state; this.project = project; this.history = history;
     this.quiz = new Quizzer(project.graph, history, project.files.map(f => f.path));
     if (r.dirty) { await this.store.save(state); for (const [from, to] of r.moved) await this.store.event({ type: 'moved', from, to }); }
+    this.calls = await this.store.callsToday();
     await this.daily();
     this.log.info(`סריקה: ${project.files.length} קבצים, ${unitsOf(project).length} צמתים, ${Date.now() - t0}ms`);
     if (project.unassigned.length) this.log.info('לא משויכים לשום שכבה:', project.unassigned.join(', '));
@@ -57,6 +61,16 @@ export class Session {
     await this.store.event({ type: 'daily', total: +s.total.toFixed(2), focus: s.focus === undefined ? null : +s.focus.toFixed(2) });
     await this.ctx.globalState.update(key, today);
   }
+
+  /** נרשם לפני הקריאה. זורק כשנגמר התקציב היומי */
+  async spend(u: Unit, why: string) {
+    const max = this.project.config.dailyCalls;
+    if ((this.calls = await this.store.callsToday()) >= max) throw new Error(`נגמרו ${max} הקריאות ל-Claude להיום. מחר אפשר להמשיך, ורמות 1–2 עובדות בלי Claude.`);
+    await this.store.event({ type: 'call', node: u.id, why }); this.calls++; this.changedEmitter.fire();
+  }
+
+  /** רמה 3 נכנסת לתור לבד רק אחרי ש-Claude ענה פעם אחת במחשב הזה, וכל עוד נשאר תקציב */
+  maxLevel = () => this.ctx.globalState.get('claudeOk') && this.calls < this.project.config.dailyCalls ? 3 : 2;
 
   record = (u: Unit): NodeRecord | undefined => this.state.nodes[u.id];
   level = (u: Unit): Level => this.record(u)?.level ?? 0;

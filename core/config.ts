@@ -8,7 +8,7 @@ export const TIERS: Tier[] = ['core', 'infra', 'extension'];
 export const DEFAULT_CONFIG: Config = {
   exclude: ['**/node_modules/**', '**/dist/**', '**/test/**', '**/tests/**', '**/*.test.*', '**/*.d.ts', '**/*.config.*', '*.mjs'],
   tiers: { core: ['**/*.{py,js,mjs,cjs,ts}'], infra: [], extension: [] },
-  sharedScope: [], focus: [], overrides: {}, dailyCalls: 20,
+  sharedScope: [], focus: [], overrides: {}, dailyCalls: 20, model: 'sonnet',
 };
 
 export const FINDJOB_CONFIG: Config = {
@@ -21,7 +21,7 @@ export const FINDJOB_CONFIG: Config = {
   },
   sharedScope: [['prototype/src/*.js']],
   focus: ['agent_core/agents/hunter.py', 'agent_core/llm_router.py', 'agent_core/cloud_store.py', 'prototype/src/cloud.js', 'prototype/src/app3.js'],
-  overrides: {}, dailyCalls: 20,
+  overrides: {}, dailyCalls: 20, model: 'sonnet',
 };
 
 const strings = (v: unknown, where: string): string[] => {
@@ -43,6 +43,7 @@ export function parseConfig(text: string): Config {
     sharedScope: (r.sharedScope ?? []).map((g: unknown) => strings(g, 'sharedScope')),
     focus: strings(r.focus, 'focus'), overrides,
     dailyCalls: typeof r.dailyCalls === 'number' ? r.dailyCalls : DEFAULT_CONFIG.dailyCalls,
+    model: typeof r.model === 'string' && /^[\w.-]+$/.test(r.model) ? r.model : DEFAULT_CONFIG.model,
   };
 }
 

@@ -50,6 +50,14 @@ export class Store {
   }
   event = (e: Record<string, unknown>) => appendFile(join(this.dir, 'events.jsonl'), JSON.stringify({ t: new Date().toISOString(), ...e }) + '\n');
 
+  /** כמה פעמים קראנו ל-Claude היום. נספר לפני הקריאה, כך שגם כישלון נספר */
+  async callsToday(): Promise<number> {
+    const t = await readFile(join(this.dir, 'events.jsonl'), 'utf8').catch(() => ''), today = localDay();
+    return t.split('\n').filter(l => l.includes('"type":"call"')).filter(l => { try { return localDay(new Date(JSON.parse(l).t)) === today; } catch { return false; } }).length;
+  }
+  readCache = async (name: string): Promise<any> => { try { return JSON.parse(await readFile(join(this.dir, 'cache', name), 'utf8')); } catch { return undefined; } };
+  async writeCache(name: string, v: unknown) { await mkdir(join(this.dir, 'cache'), { recursive: true }); const p = join(this.dir, 'cache', name); await writeFile(p + '.tmp', JSON.stringify(v)); await rename(p + '.tmp', p); }
+
   noteName = (u: Unit) => `${u.file.replace(/[\\/]/g, '.')}${u.qname ? '.' + u.qname.replace(/[^\w.$-]/g, '_') : ''}`;
   async note(u: Unit, links: Unit[], section: string, text: string): Promise<string> {
     const rel = `notes/${this.noteName(u)}.md`, p = join(this.dir, rel);

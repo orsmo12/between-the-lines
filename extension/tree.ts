@@ -34,7 +34,7 @@ export class Tree implements vscode.TreeDataProvider<Item> {
     const out: Item[] = [...[...dirs].sort().map(d => ({ kind: 'dir' as const, path: base + d, name: d })), ...[...files].sort().map(path => ({ kind: 'file' as const, path }))];
     if (!i) {
       const sc = scores(s.project, s.state), n = s.project.config.focus.length;
-      out.unshift({ kind: 'info', text: sc.focus === undefined ? `כל הפרויקט: ${pct(sc.total)}` : `המסלול שלי: ${pct(sc.focus)}  ·  כל הפרויקט: ${pct(sc.total)}`, tip: (n ? `המסלול: ${n} קבצים מתוך config.json.\n` : '') + 'בגרסה הזו יש בדיקות עד רמה 2, ולכן המקסימום הוא 50%.' });
+      out.unshift({ kind: 'info', text: sc.focus === undefined ? `כל הפרויקט: ${pct(sc.total)}` : `המסלול שלי: ${pct(sc.focus)}  ·  כל הפרויקט: ${pct(sc.total)}`, tip: (n ? `המסלול: ${n} קבצים מתוך config.json.\n` : '') + `בדיקות עד רמה 3, ולכן המקסימום כרגע הוא 75%.\nקריאות ל-Claude היום: ${s.calls} מתוך ${s.project.config.dailyCalls}` });
       if (out.length === 1) out.push({ kind: 'info', text: this.filter === 'changed' ? 'שום דבר לא השתנה מאז שלמדת' : 'אין כאן כלום', tip: '' });
     }
     return out;

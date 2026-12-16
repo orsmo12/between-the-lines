@@ -36,6 +36,8 @@ export interface Config {
   focus: string[];
   overrides: Record<string, number>;
   dailyCalls: number;
+  /** המודל לרמה 3, כמו שכותבים אחרי claude --model */
+  model: string;
 }
 
 export interface NodeRecord {

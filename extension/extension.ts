@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { extract, initParsers, queue, readHistory, listFiles, DIR, type Unit } from '../core/index';
 import { askClaude } from './claude';
 import { Card } from './card';
+import { Level3, rtl } from './level3';
 import { Session } from './session';
 import { Badges, Tree, unitOf, type Filter } from './tree';
 
@@ -43,7 +44,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
     bar.text = on ? '$(check) קראתי, אפשר לשאול' : '$(mortar-board) מה ללמוד עכשיו?'; bar.command = on ? 'btl.back' : 'btl.next';
     bar.backgroundColor = on ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
     void vscode.commands.executeCommand('setContext', 'btl.reading', on);
-  });
+  }, new Level3(ctx));
 
   const cmd = (id: string, f: (...a: any[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand('btl.' + id, async (...a) => { try { await f(...a); } catch (e) { log.error(e as Error); vscode.window.showErrorMessage(`Between the Lines: ${(e as Error).message}`); } }));
   const onUnit = (id: string, f: (s: Session, u: Unit) => unknown) => cmd(id, (i: unknown) => { const s = ready(), u = unitOf(i); if (s && u) return f(s, s.project.graph.units.get(u.id) ?? u); });
@@ -53,7 +54,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
   cmd('open', (id: string) => { const u = ready()?.project.graph.units.get(id); if (u) return openUnit(u); });
   cmd('next', async () => {
     const s = ready(); if (!s) return vscode.commands.executeCommand('btl.tree.focus');
-    const u = queue(s.project, s.state, s.history)[0];
+    const u = queue(s.project, s.state, s.history, s.maxLevel())[0];
     return u ? card.show(u) : vscode.window.showInformationMessage('אין עוד מה ללמוד היום. מה שנשאר יחזור מחר.');
   });
   cmd('back', () => card.back());
@@ -62,8 +63,9 @@ export async function activate(ctx: vscode.ExtensionContext) {
     if (p) { tree.filter = p.f as Filter; view.description = p.f === 'all' ? undefined : p.label; tree.fire(); }
   });
   onUnit('study', (_, u) => card.show(u));
+  onUnit('explain', (s, u) => s.level(u) < 2 ? vscode.window.showInformationMessage('קודם רמה 2: להבין מה הקוד עושה. אחר כך למה.').then(() => card.learn(u)) : card.explain(u));
   onUnit('markSeen', (s, u) => s.setLevel(u, 1, 'self', 'self'));
-  onUnit('markKnow', (s, u) => s.level(u) >= 2 && s.record(u)?.via === 'check' && !s.isChanged(u) ? undefined : s.setLevel(u, 2, 'self', 'self'));
+  onUnit('markKnow', (s, u) => s.level(u) >= 3 || (s.level(u) === 2 && s.record(u)?.via === 'check' && !s.isChanged(u)) ? undefined : s.setLevel(u, 2, 'self', 'self'));
   onUnit('ack', (s, u) => s.patch(u, { sig: u.sig, body: u.body }, { type: 'ack', node: u.id }));
   onUnit('note', async (s, u) => { const n = s.record(u)?.note; if (n) await vscode.window.showTextDocument(vscode.Uri.file(join(s.store.dir, n))); });
   cmd('weight', async (i: { kind: string; path?: string; unit?: Unit }) => {
@@ -105,9 +107,10 @@ async function doctor(ctx: vscode.ExtensionContext, root: string | undefined, lo
     return 'Python, JavaScript, TypeScript';
   });
   if (root) await run('git', async () => `${(await listFiles(root)).length} קבצים, ${(await readHistory(root)).commits.length} commits (${root})`);
-  const ask = await vscode.window.showInformationMessage('לבדוק גם את Claude? זו קריאה אחת קטנה שיורדת מהמנוי שלך. לא נשלח קוד מהפרויקט.', { modal: true }, 'כן, לבדוק');
+  const ask = await vscode.window.showInformationMessage(rtl('לבדוק גם את Claude? זו קריאה אחת קטנה שיורדת מהמנוי שלך. לא נשלח קוד מהפרויקט.'), { modal: true }, 'כן, לבדוק');
   if (ask) await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'שואל את Claude...' }, () => run('Claude דרך המנוי', async () => {
     const r = await askClaude('החזר את המילה "שלום" בשדה word.', { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] });
+    await ctx.globalState.update('claudeOk', true);
     return `ענה "${(r.data as { word: string }).word}" תוך ${(r.ms / 1000).toFixed(1)} שניות`;
   })); else lines.push('- – Claude: לא נבדק');
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'markdown', content: lines.join('\n') + '\n' }));

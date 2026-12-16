@@ -5,3 +5,5 @@
 !dist/extension.js
 !dist/*.wasm
 !media/*.svg
+!media/*.woff2
+!media/map.js

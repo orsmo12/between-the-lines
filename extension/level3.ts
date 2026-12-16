@@ -4,9 +4,7 @@ import { join } from 'node:path';
 import { checkGrade, checkPrep, gradeRequest, prepKey, prepRequest, whyOf, PREP_V, type Grade, type Prep, type Request, type Unit } from '../core/index';
 import { askClaude } from './claude';
 import type { Session } from './session';
-
-/** חלונות של VS Code הם משמאל לימין. הסימון הזה מסדר משפט עברי עם מילים באנגלית */
-export const rtl = (s: string) => `\u2067${s}\u2069`;
+import { rtl } from './ui';
 
 /** רמה 3: כל מה שקורה מול Claude. הסכמה, תקציב יומי, מטמון ואימות */
 export class Level3 {

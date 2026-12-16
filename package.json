@@ -2,7 +2,7 @@
   "name": "between-the-lines-learn",
   "displayName": "Between the Lines",
   "description": "Claude builds the code. Between the Lines builds your understanding of it.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "orsmo12",
   "private": true,
   "license": "UNLICENSED",
@@ -63,8 +63,15 @@
     "views": {
       "btl": [
         {
+          "id": "btl.now",
+          "name": "עכשיו",
+          "type": "webview",
+          "icon": "media/tree.svg",
+          "when": "btl.state == ready"
+        },
+        {
           "id": "btl.tree",
-          "name": "הבנה",
+          "name": "כל הקוד",
           "icon": "media/tree.svg"
         }
       ]
@@ -173,6 +180,12 @@
         "command": "btl.explain",
         "title": "הסבר לי בחזרה (רמה 3)",
         "category": "Between the Lines"
+      },
+      {
+        "command": "btl.map",
+        "title": "המפה",
+        "category": "Between the Lines",
+        "icon": "$(list-flat)"
       }
     ],
     "keybindings": [
@@ -185,9 +198,14 @@
     "menus": {
       "view/title": [
         {
+          "command": "btl.map",
+          "when": "view == btl.tree && btl.state == ready",
+          "group": "navigation@0"
+        },
+        {
           "command": "btl.next",
           "when": "view == btl.tree && btl.state == ready",
-          "group": "navigation@1"
+          "group": "x"
         },
         {
           "command": "btl.filter",
@@ -255,6 +273,11 @@
           "command": "btl.weight",
           "when": "viewItem == file",
           "group": "4@1"
+        },
+        {
+          "command": "btl.map",
+          "when": "viewItem == file",
+          "group": "1@1"
         }
       ],
       "commandPalette": [
@@ -298,6 +321,28 @@
           "group": "navigation@-9"
         }
       ]
-    }
+    },
+    "colors": [
+      {
+        "id": "betweenTheLines.mark",
+        "description": "המרקר: מה שכבר הבנת",
+        "defaults": {
+          "dark": "#E9BE2E",
+          "light": "#F2BE1A",
+          "highContrast": "#FFD700",
+          "highContrastLight": "#8A6100"
+        }
+      },
+      {
+        "id": "betweenTheLines.edit",
+        "description": "העיפרון הכחול: מה שהשתנה או דורש תיקון",
+        "defaults": {
+          "dark": "#62A8FF",
+          "light": "#1F6FD0",
+          "highContrast": "#6FC3FF",
+          "highContrastLight": "#0F4A85"
+        }
+      }
+    ]
   }
 }

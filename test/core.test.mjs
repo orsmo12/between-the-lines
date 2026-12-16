@@ -99,10 +99,12 @@ test('findjob: כל השאלות מול הטקסט הגולמי', { skip: !FJ ||
   const fns = [...p.graph.units.values()].filter(u => u.kind === 'function' || u.kind === 'method'), src = {};
   const text = u => { const l = (src[u.file] ??= readFileSync(join(FJ, u.file), 'utf8').split('\n')).slice(u.start.row, u.end.row + 1); l[l.length - 1] = l.at(-1).slice(0, u.end.col); l[0] = l[0].slice(u.start.col); return l.join('\n'); };
   const last = u => u.name.split('.').pop(), has = (t, w) => new RegExp('(^|[^\\w$])' + w.replace(/\$/g, '\\$') + '($|[^\\w$])').test(t);
+  const tag = o => fns.some(u => o === `${u.qname} (${u.file})`);
   const named = o => fns.filter(u => u.qname === o || `${u.qname} (${u.file})` === o);
   let n = 0;
   for (const u of c.unitsOf(p)) for (let a = 0; a < 8; a++) for (const x of q.pair(u, a)) {
     n++; assert.equal(new Set(x.options).size, 4);
+    if (['callers', 'callees', 'impact', 'defines'].includes(x.template)) assert.equal(new Set(x.options.map(tag)).size, 1, 'תשובה אחת נראית אחרת: ' + x.options);
     x.options.forEach((o, i) => {
       const right = i === x.answer, why = `${x.text} -> ${o}`;
       if (x.template === 'callers') assert.equal(named(o).some(y => has(text(y), last(u))), right, why);

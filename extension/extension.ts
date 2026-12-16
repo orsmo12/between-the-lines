@@ -3,9 +3,13 @@ import { join } from 'node:path';
 import { extract, initParsers, queue, readHistory, listFiles, DIR, type Unit } from '../core/index';
 import { askClaude } from './claude';
 import { Card } from './card';
-import { Level3, rtl } from './level3';
+import { Level3 } from './level3';
+import { MapView } from './map';
+import { Margin, rangeOf } from './margin';
+import { Now } from './now';
 import { Session } from './session';
 import { Badges, Tree, unitOf, type Filter } from './tree';
+import { rtl } from './ui';
 
 const SEEN_MS = 5000;
 
@@ -13,15 +17,15 @@ export async function activate(ctx: vscode.ExtensionContext) {
   const log = vscode.window.createOutputChannel('Between the Lines', { log: true });
   const tree = new Tree(ctx.extensionUri), badges = new Badges(), bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
   const view = vscode.window.createTreeView('btl.tree', { treeDataProvider: tree, showCollapseAll: true });
-  const mark = vscode.window.createTextEditorDecorationType({ isWholeLine: false, backgroundColor: new vscode.ThemeColor('editor.inactiveSelectionBackground'), overviewRulerColor: new vscode.ThemeColor('charts.blue') });
-  bar.command = 'btl.next'; bar.text = '$(mortar-board) מה ללמוד עכשיו?'; bar.tooltip = 'Between the Lines';
-  ctx.subscriptions.push(log, view, bar, mark, vscode.window.registerFileDecorationProvider(badges));
+  const ready = () => session?.project && session.state ? session : undefined;
+  const margin = new Margin(ctx.extensionUri, ready), now = new Now(ctx.extensionUri), START = `$(mortar-board) ${rtl('מה ללמוד עכשיו?')}`;
+  bar.command = 'btl.next'; bar.text = START; bar.tooltip = 'Between the Lines';
+  ctx.subscriptions.push(log, view, bar, margin, vscode.window.registerWebviewViewProvider('btl.now', now), vscode.window.onDidChangeVisibleTextEditors(() => margin.update()), vscode.window.registerFileDecorationProvider(badges));
   const state = (s: 'new' | 'ready' | 'error' | 'nofolder') => { if (s !== 'ready') bar.hide(); else bar.show(); return vscode.commands.executeCommand('setContext', 'btl.state', s); };
 
   const root = vscode.workspace.workspaceFolders?.find(f => f.uri.scheme === 'file')?.uri.fsPath;
   const session = root ? new Session(root, ctx, log) : undefined;
-  const ready = () => session?.project && session.state ? session : undefined;
-  session?.onChange(() => { tree.session = badges.session = session; tree.fire(); badges.update(); });
+  session?.onChange(() => { tree.session = badges.session = now.session = session; tree.fire(); badges.update(); now.update(); margin.update(); map.update(); });
 
   const refresh = async (how: 'refresh' | 'reload' = 'refresh') => {
     if (!session) return void state('nofolder');
@@ -29,22 +33,25 @@ export async function activate(ctx: vscode.ExtensionContext) {
     catch (e) { log.error(e as Error); if (!ready()) { tree.session = undefined; tree.fire(); await state('error'); } else vscode.window.showWarningMessage(`Between the Lines: ${(e as Error).message}`); }
   };
 
-  const rangeOf = (u: Unit) => new vscode.Range(u.start.row, u.start.col, u.end.row, u.end.col);
   // "ראיתי" נספר רק אחרי שהגעת בכוונה ונשארת
   let timer: NodeJS.Timeout | undefined;
-  const openUnit = async (u: Unit) => {
+  const openUnit = async (u: Unit, o: { focus?: boolean; lines?: [number, number] } = {}) => {
     const s = ready(); if (!s) return;
     const uri = vscode.Uri.file(join(s.root, u.file)), r = rangeOf(u), whole = u.kind === 'file' || u.kind === 'opaque';
     const ed = await vscode.window.showTextDocument(uri, { preview: true, selection: new vscode.Range(r.start, r.start) });
-    ed.setDecorations(mark, whole ? [] : [r]); ed.revealRange(whole ? new vscode.Range(0, 0, 0, 0) : r, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    margin.setFocus(o.focus ? u : undefined); margin.update();
+    const lit = o.lines && new vscode.Range(o.lines[0], 0, o.lines[1], ed.document.lineAt(Math.min(o.lines[1], ed.document.lineCount - 1)).text.length);
+    margin.highlight(ed, lit ? [lit] : whole || o.focus ? [] : [r]); ed.revealRange(lit ?? (whole ? new vscode.Range(0, 0, 0, 0) : r), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     clearTimeout(timer);
     timer = setTimeout(() => { const now = vscode.window.activeTextEditor; if (now?.document.uri.toString() === uri.toString() && now.visibleRanges.some(v => v.intersection(r))) s.seen(u).catch(e => log.error(e)); }, SEEN_MS);
   };
-  const card = new Card(ready, openUnit, on => {
-    bar.text = on ? '$(check) קראתי, אפשר לשאול' : '$(mortar-board) מה ללמוד עכשיו?'; bar.command = on ? 'btl.back' : 'btl.next';
+  const card = new Card(ready, ctx.extensionUri, openUnit, on => {
+    bar.text = on ? `$(check) ${rtl('קראתי, אפשר לשאול')}` : START; bar.command = on ? 'btl.back' : 'btl.next';
     bar.backgroundColor = on ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
     void vscode.commands.executeCommand('setContext', 'btl.reading', on);
+    if (!on) margin.setFocus(undefined);
   }, new Level3(ctx));
+  const map = new MapView(ctx.extensionUri, ready, { open: u => openUnit(u), study: u => card.show(u) });
 
   const cmd = (id: string, f: (...a: any[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand('btl.' + id, async (...a) => { try { await f(...a); } catch (e) { log.error(e as Error); vscode.window.showErrorMessage(`Between the Lines: ${(e as Error).message}`); } }));
   const onUnit = (id: string, f: (s: Session, u: Unit) => unknown) => cmd(id, (i: unknown) => { const s = ready(), u = unitOf(i); if (s && u) return f(s, s.project.graph.units.get(u.id) ?? u); });
@@ -57,6 +64,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
     const u = queue(s.project, s.state, s.history, s.maxLevel())[0];
     return u ? card.show(u) : vscode.window.showInformationMessage('אין עוד מה ללמוד היום. מה שנשאר יחזור מחר.');
   });
+  cmd('map', (p?: unknown) => { if (ready()) map.show(typeof p === 'string' ? p : (p as { path?: string })?.path); });
   cmd('back', () => card.back());
   cmd('filter', async () => {
     const p = await vscode.window.showQuickPick([{ label: 'הכול', f: 'all' }, { label: 'לא ראיתי', f: 'unseen' }, { label: 'השתנה מאז שלמדתי', f: 'changed' }], { placeHolder: 'מה להציג בעץ?' });

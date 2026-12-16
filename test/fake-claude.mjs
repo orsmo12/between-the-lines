@@ -4,7 +4,7 @@ let s = ''; process.stdin.setEncoding('utf8').on('data', d => s += d).on('end', 
   if (mode === 'fail') { console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' })); process.exit(1); }
   if (tag('rubric')) { const e = tag('explanation'), ok = mode !== 'harsh' && e.length > 25; return out({ items: tag('rubric').split('\n').map((_, i) => ({ ok: ok || i === 3, reason: ok ? 'כתבת את זה במילים שלך.' : 'לא הסברת למה זה נחוץ.' })) }); }
   const ids = tag('candidates').split('\n').map(l => l.split('  //')[0]), n = +tag('code').split('|')[0], L = { from: mode === 'bad-lines' ? 99999 : n, to: mode === 'bad-lines' ? 99999 : n };
-  out({ summary: [{ text: 'מסננת משרות לפי plan לפני הדירוג, כדי לחסוך קריאות AI.', ...L }, { text: 'מחזירה גם סטטיסטיקה של מה שירד.', ...L }], why_known: false,
-    rubric: [['ההסבר אומר שהקוד מסנן לפני הדירוג', true], ['ההסבר אומר שבלי הסינון ייגמר תקציב ה-AI', true], ['ההסבר מזכיר שנשמרת סטטיסטיקה', false], ['ההסבר מזכיר משרות שכבר נראו', false]].map(([text, must]) => ({ text, must, ...L })),
+  out({ summary: [{ text: 'משאירה כל משרה פעם אחת, לפי חברה ותפקיד.', ...L }, { text: 'שומרת על המשרה את המזהה שלה, כדי שהשלבים הבאים יזהו אותה.', ...L }], why_known: false,
+    rubric: [['כל משרה נשארת פעם אחת', true], ['בלי זה אותה משרה מוצגת ומדורגת כמה פעמים', true], ['משרה בלי כותרת או חברה נזרקת', false], ['המזהה נשמר על המשרה', false]].map(([text, must]) => ({ text, must, ...L })),
     change: { request: 'רוצים להסתיר משרות שפורסמו לפני יותר מחודש.', answer: ids[0], wrong: ids.slice(1, 4), why: 'כאן כבר מחליטים מה יורד.' } });
 });

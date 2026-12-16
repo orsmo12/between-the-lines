@@ -36,7 +36,11 @@ export class Quizzer {
   private make(template: Template, text: string, right: string, wrong: string[], why: string, r: () => number): Question | undefined {
     const w = [...new Set(wrong)].filter(x => x !== right).slice(0, 3);
     if (w.length < 3) return;
-    const options = shuffle([right, ...w], r);
+    // אם רק לאחת התשובות יש שם קובץ, היא בולטת ומסגירה את עצמה. אז לכולן או לאף אחת
+    const raw = [right, ...w], tagged = raw.some(x => / \(.+\)$/.test(x) && this.files.some(f => x.endsWith(`(${f})`)));
+    const full = (x: string) => { const u = tagged ? this.fns.find(f => this.label(f) === x) : undefined; return u ? this.at(u) : x; };
+    const options = shuffle(raw, r).map(full);
+    right = full(right);
     return { template, text, options, answer: options.indexOf(right), why };
   }
 

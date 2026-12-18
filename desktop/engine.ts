@@ -29,6 +29,7 @@ const plain = (doc: string) =>
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/^\d{1,2}\.\d{1,2}:\s*/, '') // תאריך השינוי. מועיל למי שכתב, לא למי שלומד
     .slice(0, 230);
 const isFile = (u: c.Unit) => u.kind === 'file' || u.kind === 'opaque';
 const EMPTY: Growth = { head: '', key: '', days: [], birth: {}, last: {}, turns: {} };

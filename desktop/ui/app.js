@@ -90,7 +90,16 @@ const score = (xs, t = days.length) => {
   return w ? (100 * m) / w : 0;
 };
 const nm = (x) => (x.t ? `הטבלה ${ltr(x.n)}` : x.x ? esc(x.x.t) : ltr(x.n || base(x.f)));
-const pct = (v) => (v < 10 ? v.toFixed(1) : Math.round(v));
+/* כמה מהפרויקט זה. המשקל נקבע לפי גודל, לפי כמה חלקים נשענים עליו ולפי התפקיד של הקובץ, והסכום של הכול הוא 100 */
+const share = (xs) => {
+  let w = 0,
+    all = 0;
+  for (const x of N) all += x.w;
+  for (const x of xs) w += x.w;
+  const v = all ? (100 * w) / all : 0;
+  return v > 0 && v < 0.01 ? 'פחות מ-0.01%' : `${v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+};
+const pct = (v) => (!v ? '0' : v < 10 ? v.toFixed(1) : Math.round(v));
 
 /* מקום במוח: כל אזור נושאי יושב באזור שמתאים לו, ומקבל נפח לפי מספר החלקים שבו */
 const spot = [
@@ -535,7 +544,7 @@ function panel() {
   if (at.n === null) {
     const xs = at.f ? N.filter((x) => x.f === at.f) : A[at.a].ids.map((i) => N[i]),
       s = score(xs);
-    const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${pct(s)}% דולק אצלך</p>`;
+    const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${s ? `הבנת ${pct(s)}%` : 'עוד לא הבנת כאן כלום'}</p><p class="part"><b>${share(xs)}</b> מכל הפרויקט</p>`;
     if (at.f) {
       const h = xs.find((x) => !x.n);
       side.innerHTML = `<header>${close}<h1>${ltr(base(at.f))}</h1><p>${esc(sub(h ?? {}) || 'עוד אין תיאור לקובץ הזה.')}</p>${bar}</header><div id="body">${contents(at.f)}</div>`;
@@ -543,10 +552,10 @@ function panel() {
       const fs = [...new Set(xs.filter((x) => !x.t).map((x) => x.f))]
         .map((f) => {
           const q = xs.filter((x) => x.f === f);
-          return { f, d: sub(q.find((x) => !x.n) ?? {}), s: score(q), w: q.reduce((z, x) => z + x.w, 0) };
+          return { f, p: share(q), d: sub(q.find((x) => !x.n) ?? {}), s: score(q), w: q.reduce((z, x) => z + x.w, 0) };
         })
         .sort((a, b) => b.w - a.w);
-      side.innerHTML = `<header>${close}<h1>${esc(A[at.a].name)}</h1><p>${esc(A[at.a].text)}</p>${bar}</header><div id="body">${A[at.a].brain ? `<p class="soft">במוח: ${esc(A[at.a].brain)}</p>` : ''}<h2>הקבצים, מהחשוב ביותר</h2><ul class="ls">${fs.map((x) => `<li><button data-f="${esc(x.f)}"><span>${ltr(base(x.f))}<small>${esc(x.d)}</small></span><em>${pct(x.s)}%</em></button></li>`).join('')}</ul></div>`;
+      side.innerHTML = `<header>${close}<h1>${esc(A[at.a].name)}</h1><p>${esc(A[at.a].text)}</p>${bar}</header><div id="body">${A[at.a].brain ? `<p class="soft">במוח: ${esc(A[at.a].brain)}</p>` : ''}<h2>הקבצים, לפי החלק שלהם בפרויקט</h2><ul class="ls">${fs.map((x) => `<li><button data-f="${esc(x.f)}"><span>${ltr(base(x.f))}<small>${esc(x.d)}</small></span><em>${x.p}<small>${x.s ? `הבנת ${pct(x.s)}%` : ''}</small></em></button></li>`).join('')}</ul></div>`;
     }
   } else {
     const x = N[at.n],
@@ -569,7 +578,9 @@ function panel() {
       due = isDue(x),
       can = k && !old; // יש הסבר עדכני, ולכן יש גם שאלה עליו
     const ask = live
-      ? `<button class="go alt" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">${D.prep?.busy.includes(x.id) ? 'Claude כותב את ההסבר עכשיו.' : ''}</p>`
+      ? D.prep?.link !== 'ok'
+        ? '<p class="soft" style="margin-top:14px">עוד אין הסבר מלא לחלק הזה. המשפט למעלה הוא ההערה שכתובה בקוד.</p>'
+        : `<button class="go alt" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">${D.prep?.busy.includes(x.id) ? 'Claude כותב את ההסבר עכשיו.' : ''}</p>`
       : '<p class="soft">באב־הטיפוס יש הסבר מלא רק בחלק מהתאים.</p>';
     const state = x.ch
       ? 'הקוד השתנה מאז שהבנת אותו, אז התא נחלש'
@@ -608,7 +619,7 @@ function panel() {
           : can || live
             ? '<button class="go" data-test>לבדוק שהבנתי</button>'
             : '';
-    side.innerHTML = `<header class="${tab}">${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[1, 2, 3, 4].map((i) => `<i class="${i <= x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${state}</p><div class="tabs" role="tablist">${tabs}</div></header><div id="body">${body}${tab === 'why' ? more : ''}</div>${main && tab !== 'links' ? `<footer>${main}</footer>` : ''}`;
+    side.innerHTML = `<header class="${tab}">${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[1, 2, 3, 4].map((i) => `<i class="${i <= x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${state}. ${share([x])} מכל הפרויקט</p><div class="tabs" role="tablist">${tabs}</div></header><div id="body">${body}${tab === 'why' ? more : ''}</div>${main && tab !== 'links' ? `<footer>${main}</footer>` : ''}`;
     if (tab === 'links') branches();
     if (tab === 'test') test(x);
   }
@@ -663,7 +674,7 @@ function contents(f) {
       ks = kids.get(i),
       open = opened[x.id] ?? (all || !!first),
       note = x.ch ? 'השתנה מאז שהבנת' : x.x ? x.x.t : sub(x);
-    return `<li><div class="row" style="--c:${A[x.a].color}">${ks.length ? `<button class="fold" data-fold="${esc(x.id)}" aria-expanded="${open}" aria-label="${open ? 'לסגור' : 'לפתוח'} את מה ש-${esc(x.n)} מפעיל"></button>` : '<s></s>'}<button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}${note ? `<small>${esc(note)}</small>` : ''}</span></button></div>${ks.length && open ? `<ul>${ks.map((k) => item(k)).join('')}</ul>` : ''}</li>`;
+    return `<li><div class="row" style="--c:${A[x.a].color}">${ks.length ? `<button class="fold" data-fold="${esc(x.id)}" aria-expanded="${open}" aria-label="${open ? 'לסגור' : 'לפתוח'} את מה ש-${esc(x.n)} מפעיל"></button>` : '<s></s>'}<button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}${note ? `<small>${esc(note)}</small>` : ''}</span><em>${share([x])}</em></button></div>${ks.length && open ? `<ul>${ks.map((k) => item(k)).join('')}</ul>` : ''}</li>`;
   };
   const part = (h, why, is, f) =>
     is.length
@@ -988,7 +999,7 @@ async function answer(x, kind, ok, because = '', bug = null) {
   const d = score(N) - was,
     head = !ok ? 'עוד לא' : x.v > v0 ? (x.v === 2 ? 'התא נדלק' : 'התא התחזק') : 'נכון';
   const more = ok
-    ? `${d > 0.004 ? `עוד ${d.toFixed(2)}% מהפרויקט אצלך. ` : ''}${x.due ? `נבדוק שוב ${when(x.due)}${x.v === 2 ? ', הפעם עם "מצא את הבאג"' : ''}.` : ''}`
+    ? `${d > 0.004 ? `הבנת עוד ${d.toFixed(2)}% מהפרויקט. ` : ''}${x.due ? `נבדוק שוב ${when(x.due)}${x.v === 2 ? ', הפעם עם "מצא את הבאג"' : ''}.` : ''}`
     : kind === 'review'
       ? 'התא נחלש קצת. נחזור אליו מחר.'
       : 'טעות היא הדרך הכי טובה לזכור. קרא שוב, ואז נסה שאלה נוספת.';
@@ -1210,12 +1221,12 @@ function labels() {
     A.forEach((a, i) =>
       add(
         a.c.clone().multiplyScalar(i === 6 || i === 5 ? 1 : 1.3),
-        `<b>${esc(a.name)}</b><span>${pct(
+        `<b>${esc(a.name)}</b><span>הבנת ${pct(
           score(
             a.ids.map((j) => N[j]),
             now,
           ),
-        )}%</span>`,
+        )}%</span><span class="of">${share(a.ids.map((j) => N[j]))} מהפרויקט</span>`,
         () => go({ a: i }),
         a.color,
       ),
@@ -1342,8 +1353,8 @@ function setDay(x) {
     at.news && !live
       ? `${N.filter((y) => !y.t && y.m >= week).length} חלקים השתנו מאז ${he(days[week])}.`
       : live && D.debt && x >= days.length
-        ? `מהקוד כבר אצלך.\n${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}, ${D.debt.paid ? `הבנת ${D.debt.paid}` : 'ועוד לא הבנת אותם'}.` : 'השבוע לא נבנה קוד חדש.'}`
-        : `מהפרויקט דולק אצלך.\n${((z) => (z === 1 ? 'תא אחד דולק' : `${z} תאים דולקים`))(N.filter((y) => y.b <= x && y.v).length)} מתוך ${k}.`;
+        ? `מהפרויקט כבר הבנת.\n${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}, ${D.debt.paid ? `הבנת ${D.debt.paid}` : 'ועוד לא הבנת אותם'}.` : 'השבוע לא נבנה קוד חדש.'}`
+        : `מהפרויקט כבר הבנת.\n${((z) => (z === 1 ? 'חלק אחד' : `${z} חלקים`))(N.filter((y) => y.b <= x && y.v).length)} מתוך ${k}.`;
   if (!run && at.a === null) labels();
 }
 t.oninput = () => {

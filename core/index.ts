@@ -8,3 +8,4 @@ export * from './store';
 export * from './quiz';
 export * from './project';
 export * from './explain';
+export * from './bug';

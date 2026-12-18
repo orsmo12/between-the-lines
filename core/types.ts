@@ -88,6 +88,8 @@ export interface NodeRecord {
   levelAt: string;
   retryAfter: string | null;
   attempts: number;
+  /** מתי לבדוק שוב. הבנה שלא בודקים אותה נשחקת */
+  due?: string;
   note?: string;
 }
 export interface LearnState {
@@ -95,4 +97,6 @@ export interface LearnState {
   fpv: number;
   nodes: Record<string, NodeRecord>;
   gone: Record<string, NodeRecord>;
+  /** חלקים שהמשתמש החליט לא ללמוד. לא נחשבים מובנים, ולא נספרים כחוב */
+  waived?: string[];
 }

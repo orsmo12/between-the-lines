@@ -57,12 +57,16 @@ await build({
   logLevel: 'error',
 });
 const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'">`;
-writeFileSync(
-  D + '/ui/index.html',
-  readFileSync('desktop/ui/index.html', 'utf8')
-    .replace(/<link rel="stylesheet" href="https:[^>]+>/, `${csp}<link rel="stylesheet" href="./fonts.css">`)
-    .replace(/<script type="importmap">.*?<\/script>\n?/s, ''),
-);
+let html = readFileSync('desktop/ui/index.html', 'utf8');
+/** אם הדף שונה והחלפה כבר לא תופסת, הבנייה נופלת. אחרת התוכנה הייתה יוצאת בלי מדיניות האבטחה */
+const swap = (find, to) => {
+  if (!find.test(html)) throw new Error(`build: ${find} לא נמצא ב-index.html`);
+  html = html.replace(find, to);
+};
+swap(/<link\s+rel="stylesheet"\s+href="https:[^>]+>/, `${csp}<link rel="stylesheet" href="./fonts.css">`);
+swap(/<script type="importmap">[\s\S]*?<\/script>\s*/, '');
+if (/https?:\/\//.test(html)) throw new Error('build: נשארה כתובת חיצונית בדף');
+writeFileSync(D + '/ui/index.html', html);
 for (const f of ['tree-sitter', 'tree-sitter-python', 'tree-sitter-javascript', 'tree-sitter-typescript'])
   copyFileSync(`dist/${f}.wasm`, `${D}/${f}.wasm`);
 copyFileSync('desktop/connect-claude.cmd', `${D}/connect-claude.cmd`);

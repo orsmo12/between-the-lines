@@ -90,7 +90,7 @@ test('כל קו במסך מצביע על שורה אמיתית, והאפליקצ
 test('שינוי בקובץ מגיע לבד, ומחליש רק את מה שהשתנה', async () => {
   const s = await setup();
   try {
-    await s.e.learn(A, 3, 'check');
+    await s.e.answer(A, 'question', true);
     s.e.start();
     await wait(300);
     const p = join(s.a, 'one.py');
@@ -101,14 +101,14 @@ test('שינוי בקובץ מגיע לבד, ומחליש רק את מה שהש�
     assert.ok(await until(() => s.pings() > 0));
     const x = await s.e.snapshot(),
       n = x.nodes.find((y) => y.id === A);
-    assert.equal(n.v, 2);
+    assert.equal(n.v, 1);
     assert.equal(n.ch, true);
     assert.equal(n.m, x.days.length);
     assert.ok(x.nodes.some((y) => y.n === 'gamma'));
     assert.deepEqual(x.sync.last.names.filter((y) => y !== 'one.py').sort(), ['alpha', 'gamma']);
     writeFileSync(p, readFileSync(p, 'utf8').replace('* 7 +', '* 1 +'));
     assert.ok(
-      await until(async () => (await s.e.snapshot()).nodes.find((y) => y.id === A).v === 3),
+      await until(async () => (await s.e.snapshot()).nodes.find((y) => y.id === A).v === 2),
       'חזרה לקוד הישן מחזירה את הרמה',
     );
   } finally {
@@ -352,6 +352,71 @@ test('משיכה אוטומטית רק בעותק של התוכנה, ורק כש
     assert.equal(e.sync.behind, 0);
     assert.ok((await e.snapshot()).nodes.some((n) => n.n === 'delta'));
     e.stop();
+  } finally {
+    s.done();
+  }
+});
+
+test('הבנה נבנית לאורך זמן: שאלה היום, באג מחר, ושוב אחרי שבוע', async () => {
+  const s = await setup();
+  try {
+    const t0 = new Date('2026-12-01T10:00:00'),
+      day = (n) => new Date(+t0 + n * 864e5),
+      go = (k, ok, n) => s.e.answer(A, k, ok, day(n));
+    assert.equal((await go('question', false, 0)).level, 0, 'טעות לא מדליקה');
+    assert.equal((await go('read', true, 0)).level, 1, 'קריאה היא לא הבנה');
+    assert.equal((await go('question', true, 0)).level, 2);
+    assert.equal((await go('review', true, 0.1)).level, 2, 'באותו יום אתה זוכר, לא בהכרח מבין');
+    assert.equal((await go('review', true, 1.1)).level, 3);
+    assert.equal((await go('review', true, 2)).level, 3, 'עוד לא הגיע הזמן');
+    assert.equal((await go('review', false, 9)).level, 2, 'כישלון מחליש');
+    assert.equal((await go('review', true, 11)).level, 3);
+    assert.equal((await go('review', true, 19)).level, 4);
+    s.e.state.nodes[A].due = '2099-01-01T00:00:00Z';
+    assert.deepEqual(s.e.next().review, [], 'אין חזרה לפני הזמן');
+    s.e.state.nodes[A].due = '2020-01-01T00:00:00Z';
+    assert.deepEqual(s.e.next().review, [A]);
+    assert.equal(s.e.next().ids[0], A, 'חזרה קודמת לחומר חדש');
+  } finally {
+    s.done();
+  }
+});
+test('מצא את הבאג: טעות אחת, לא בהערה ולא במחרוזת, והקוד נשאר תקין', async () => {
+  const s = await setup(); // טוען את המפרקים
+  try {
+    await core.initParsers(fileURLToPath(new URL('../dist', import.meta.url)));
+    const src = 'def f(a, b):\n    """a and b"""\n    # x == y\n    if a and b:\n        return "a and b"\n    return None\n',
+      u = core.extract('f.py', src).units.find((x) => x.name === 'f');
+    for (let i = 0; i < 6; i++) {
+      const b = core.plant(u, src, i);
+      assert.equal(b.row, 3);
+      assert.equal(b.now, '    if a or b:');
+      assert.equal(core.extract('f.py', b.code.join('\n')).parseErrors, 0);
+    }
+    const { bug } = await s.e.review(A),
+      real = readFileSync(join(s.a, 'one.py'), 'utf8').split('\n');
+    assert.equal(bug.code.filter((l, i) => l !== real[i]).length, 1);
+  } finally {
+    s.done();
+  }
+});
+test('חוב: מה שנבנה השבוע, מה שהבנת, ומה שוויתרת עליו', async () => {
+  const s = await setup();
+  try {
+    const d0 = s.e.debt();
+    assert.equal(d0.paid, 0);
+    assert.ok(d0.built >= 2);
+    assert.ok(d0.top.some((x) => x.id === A && x.turns === 1));
+    await s.e.answer(A, 'question', true);
+    assert.equal(s.e.debt().paid, 1);
+    assert.equal(s.e.debt().today, 1);
+    const b = 'one.py::function::beta';
+    await s.e.waive(b, true);
+    assert.ok(!s.e.debt().top.some((x) => x.id === b));
+    assert.equal(s.e.debt().waived, 1);
+    assert.equal((await s.e.snapshot()).nodes.find((n) => n.id === b).v, 0, 'ויתור הוא לא הבנה');
+    await s.e.waive(b, false);
+    assert.ok(s.e.debt().top.some((x) => x.id === b));
   } finally {
     s.done();
   }

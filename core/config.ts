@@ -214,14 +214,12 @@ export function parseConfig(text: string): Config {
     },
     sharedScope: (r.sharedScope ?? []).map((g: unknown) => strings(g, 'sharedScope')),
     tables: r.tables === undefined ? DEFAULT_CONFIG.tables : strings(r.tables, 'tables'),
-    areas: (Array.isArray(r.areas) ? r.areas : [])
-      .slice(0, 8)
-      .map((a: any) => ({
-        name: String(a?.name ?? ''),
-        text: String(a?.text ?? ''),
-        color: /^#[0-9a-f]{6}$/i.test(a?.color) ? a.color : '#9aa4b5',
-        files: strings(a?.files, 'areas.files'),
-      })),
+    areas: (Array.isArray(r.areas) ? r.areas : []).slice(0, 8).map((a: any) => ({
+      name: String(a?.name ?? ''),
+      text: String(a?.text ?? ''),
+      color: /^#[0-9a-f]{6}$/i.test(a?.color) ? a.color : '#9aa4b5',
+      files: strings(a?.files, 'areas.files'),
+    })),
     focus: strings(r.focus, 'focus'),
     overrides,
     dailyCalls: typeof r.dailyCalls === 'number' ? r.dailyCalls : DEFAULT_CONFIG.dailyCalls,

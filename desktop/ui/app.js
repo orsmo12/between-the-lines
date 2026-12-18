@@ -415,7 +415,12 @@ function light() {
       : at.tour !== null
         ? new Set([...T[at.tour].s, ...via])
         : at.news
-          ? new Set(N.filter((x) => !x.t && x.m >= week).map((x) => x.i))
+          ? new Set(
+              (live
+                ? D.debt.top.map((t) => N.findIndex((x) => x.id === t.id))
+                : N.filter((x) => !x.t && x.m >= week).map((x) => x.i)
+              ).filter((i) => i >= 0),
+            )
           : ids && new Set(ids),
     near = at.n !== null && at.tour === null ? new Set([...N[at.n].up, ...N[at.n].down]) : null;
   N.forEach((x, i) => {
@@ -449,7 +454,7 @@ function view(ids, tight) {
     slim = innerWidth < 860;
   const free = slim
     ? Math.min(1, innerWidth / (innerHeight * (side.hidden ? 1 : 0.46)))
-    : Math.min(1, (innerWidth - (side.hidden ? 0 : 480)) / innerHeight);
+    : Math.min(1, (innerWidth - (side.hidden ? 0 : 560)) / innerHeight);
   fly = {
     t: 0,
     p0: cam.position.clone(),
@@ -468,6 +473,7 @@ function go(next, keep) {
   } else if (at.f) at.a = N.find((x) => x.f === at.f).a;
   ctl.autoRotate = !calm && at.a === null && at.tour === null;
   quiz = null;
+  tab = 'why';
   panel();
   crumbs();
   drawTour();
@@ -497,16 +503,28 @@ function crumbs() {
 }
 
 /* החלונית: הרעיון, הסיבה, החלופה, השורות. ורק בסוף שאלה אחת */
-const LV = ['עוד לא הכרת', 'ראית', 'מבין מה זה עושה', 'מבין למה', 'יכול לשנות'];
-let quiz = null;
+const LV = ['עוד לא הכרת', 'קראת', 'ענית נכון', 'מצאת את הבאג', 'זוכר לאורך זמן'];
+const isDue = (x) => x.v >= 2 && !x.ch && !!x.due && +new Date(x.due) <= Date.now();
+const when = (d) => {
+  const n = Math.ceil((+new Date(d) - Date.now()) / 864e5);
+  return n <= 1 ? 'מחר' : n === 2 ? 'בעוד יומיים' : `בעוד ${n} ימים`;
+};
+const parts = (n) => (n === 1 ? 'חלק אחד' : `${n} חלקים`);
+/* why = הסבר, code = קוד, links = קשרים, test = בדיקה */
+let quiz = null,
+  tab = 'why',
+  hint = 0,
+  hintAt = 0;
 function panel() {
-  const open = at.a !== null && !(at.tour !== null && !at.deep);
+  const owed = live && at.news,
+    open = owed || (at.a !== null && !(at.tour !== null && !at.deep));
   side.hidden = !open;
   document.body.classList.toggle('open', open);
   if (!open) return;
-  side.style.setProperty('--hue', A[at.a].color);
+  side.style.setProperty('--hue', owed ? '#eef1f6' : A[at.a].color);
   side.scrollTop = 0;
   const close = '<button id="x" aria-label="חזרה רמה אחת">×</button>';
+  if (owed) return debtPanel(close);
   const rows = (xs) =>
     `<ul class="ls">${xs.map((x) => `<li><button data-n="${esc(x.id)}"><span>${nm(x)}</span><em>${x.t ? 'טבלה' : x.ch ? 'השתנה' : LV[x.v]}</em></button></li>`).join('')}</ul>`;
   if (at.n === null) {
@@ -558,15 +576,62 @@ function panel() {
       );
     if (x.t)
       return (side.innerHTML = `${close}<h1>${nm(x)}</h1><p>כאן נשמר מידע בענן. חלקים שלא קוראים זה לזה ישירות נפגשים דרך הטבלה הזו.</p>${links}`);
+    const old = k?.old,
+      due = isDue(x),
+      can = k && !old; // יש הסבר עדכני, ולכן יש גם שאלה עליו
     const ask = live
-      ? `<button class="go" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">${D.prep?.busy.includes(x.id) ? 'Claude כותב את ההסבר עכשיו.' : 'משתמש במנוי Claude שלך.'}</p>`
-      : '<p class="soft">ההסבר המלא ייכתב כשתיכנס לכאן בפעם הראשונה. באב־הטיפוס הוא קיים רק בחלקים של שני המסלולים.</p>';
-    side.innerHTML = `${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[0, 1, 2, 3].map((i) => `<i class="${i < x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${LV[x.v]}${x.ch ? '. הקוד השתנה מאז שהבנת אותו, אז התא נחלש.' : ''}</p>
-     ${k ? `<h2>הרעיון</h2><p>${esc(k.idea)}</p>${k.old ? `<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>${ask}` : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>` : `<h2>מה כתוב בקוד</h2><p>${esc(sub(x) || 'אין כאן הערה.')}</p>${ask}`}
-     ${src ? `<h2>הקוד</h2>${src}${k && Object.keys(k.lines).length ? '<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>' : ''}` : ''}${live ? '<button class="txt" data-edit>לפתוח בעורך</button>' : ''}
-     ${k?.src ? `<p class="soft">מבוסס על: ${esc(k.src)}</p>` : ''}<div id="quiz">${k && !k.old ? (x.v < 3 ? '<button class="go" data-q>להדליק את התא</button>' : '') : x.v < 2 ? `${live ? '<button class="go alt" data-free>שאלה מהירה מהקוד</button>' : ''}<button class="go alt" data-self>הבנתי את זה</button>` : ''}</div>
-     ${links}`;
+      ? `<button class="go alt" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">${D.prep?.busy.includes(x.id) ? 'Claude כותב את ההסבר עכשיו.' : ''}</p>`
+      : '<p class="soft">באב־הטיפוס יש הסבר מלא רק בחלק מהתאים.</p>';
+    const state = x.ch
+      ? 'הקוד השתנה מאז שהבנת אותו, אז התא נחלש'
+      : x.no
+        ? 'ויתרת על החלק הזה'
+        : due
+          ? `${LV[x.v]}. הגיע הזמן לבדוק שוב`
+          : `${LV[x.v]}${x.v >= 2 && x.due ? `. הבדיקה הבאה ${when(x.due)}` : ''}`;
+    const tabs = [
+      ['why', 'הסבר'],
+      ['code', 'קוד'],
+      ['links', `קשרים ${x.up.length + x.down.filter((i) => !x.up.includes(i)).length}`],
+    ]
+      .map(([t, h]) => `<button role="tab" data-tab="${t}" aria-selected="${tab === t}">${h}</button>`)
+      .join('');
+    const body = {
+      why: () =>
+        k
+          ? `<p class="lead">${esc(k.idea)}</p>${old ? '<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>' : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>${old ? ask : ''}`
+          : `<p class="lead">${esc(sub(x) || 'עוד אין הסבר לחלק הזה, וגם אין הערה בקוד.')}</p>${ask}`,
+      code: () =>
+        `${k && Object.keys(k.lines).length ? `<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>` : ''}${src}`,
+      links: () => links || '<p class="soft">אף חלק אחר לא מחובר אליו ישירות.</p>',
+    }[tab === 'test' ? 'why' : tab]();
+    const more = live
+      ? `<div class="more"><button class="txt" data-edit>לפתוח בעורך</button>${x.v < 2 && !x.no ? '<button class="txt" data-read>קראתי, בלי בדיקה</button>' : ''}${x.v < 2 ? `<button class="txt" data-no>${x.no ? 'להחזיר ללמידה' : 'לוותר על זה'}</button>` : ''}</div>`
+      : '';
+    const main = due
+      ? '<button class="go" data-test>מצא את הבאג</button>'
+      : x.v >= 2 && !x.ch
+        ? at.tour !== null
+          ? '<button class="go" data-on>להמשיך</button>'
+          : ''
+        : tab === 'why' && src && can
+          ? '<button class="go" data-tab="code">לראות בקוד</button>'
+          : can || live
+            ? '<button class="go" data-test>לבדוק שהבנתי</button>'
+            : '';
+    side.innerHTML = `<header>${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[1, 2, 3, 4].map((i) => `<i class="${i <= x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${state}</p><div class="tabs" role="tablist">${tabs}</div></header><div id="body">${body}${tab === 'why' ? more : ''}</div>${main ? `<footer>${main}</footer>` : ''}`;
+    if (tab === 'test') test(x);
   }
+}
+function debtPanel(close) {
+  const d = D.debt,
+    rows = d.top.map((t) => [N.find((y) => y.id === t.id), t]).filter(([y]) => y);
+  const why = (t) =>
+    [t.fresh && 'נגעו בו השבוע', t.turns > 1 && `השתנה ${t.turns} פעמים`, t.users > 1 && `${t.users} חלקים נשענים עליו`]
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(', ') || 'חשוב לפי המקום שלו בפרויקט';
+  side.innerHTML = `<header>${close}<h1>החוב שלי</h1><p class="soft">קוד שנכתב בשבילך ועוד לא הבנת. הכי יקר להשאיר פתוח: קוד חשוב שמשתנה הרבה.</p></header><div id="body"><dl class="sum"><div><dt>נבנו השבוע</dt><dd>${d.built}</dd></div><div><dt>מתוכם הבנת</dt><dd>${d.paid}</dd></div><div><dt>למדת השבוע</dt><dd>${d.learned}</dd></div></dl><h2>מה הכי דחוף</h2><ul class="ls">${rows.map(([y, t]) => `<li><button data-n="${esc(y.id)}"><span>${nm(y)}<small>${why(t)}</small></span><em>${y.x ? 'יש הסבר' : ''}</em></button></li>`).join('')}</ul>${d.waived ? `<p class="soft" style="margin-top:14px">ויתרת על ${parts(d.waived)}. הם לא נספרים כאן, וגם לא כמובנים.</p>` : ''}</div>`;
 }
 const VIA = {
   call: ['נקרא בשורה', 'קורא לו בשורה'],
@@ -577,12 +642,43 @@ const VIA = {
   write: ['כותב לטבלה בשורה', 'כותב לכאן בשורה'],
   read: ['קורא מהטבלה בשורה', 'מקבל מהטבלה בשורה'],
 };
-const showQ = (x, q, lv) => {
-  quiz = { ...q, lv };
-  $('#quiz').innerHTML =
-    `<h2>שאלה אחת</h2><p>${esc(q.q)}</p>${q.o.map((o, i) => `<button class="opt" data-o="${i}">${esc(o)}</button>`).join('')}`;
-  $('#quiz').scrollIntoView({ block: 'end', behavior: calm ? 'auto' : 'smooth' });
+/* הבדיקה מחליפה את תוכן החלונית, כדי שההסבר לא יהיה מול העיניים */
+const stage = (html, foot = '') => {
+  $('#body').innerHTML = html;
+  side.querySelector('.tabs')?.remove();
+  side.querySelector('footer')?.remove();
+  if (foot) side.insertAdjacentHTML('beforeend', `<footer>${foot}</footer>`);
+  side.scrollTop = 0;
 };
+const showQ = (q, kind) => {
+  quiz = { ...q, kind };
+  stage(
+    `<h2>שאלה אחת</h2><p class="lead">${esc(q.q)}</p>${q.o.map((o, i) => `<button class="opt" data-o="${i}">${esc(o)}</button>`).join('')}`,
+  );
+};
+const auto = (q) => ({ q: q.text, o: q.options, a: q.answer, because: q.why });
+async function test(x) {
+  tab = 'test';
+  const here = () => N[at.n]?.id === x.id && tab === 'test';
+  try {
+    if (isDue(x)) {
+      const r = await B.review(x.id);
+      if (!here()) return;
+      if (!r) return stage('<p class="lead">אין כאן שאלה הוגנת כרגע.</p>');
+      if (r.q) return showQ(auto(r.q), 'review');
+      quiz = { bug: r.bug, kind: 'review', left: 2 };
+      return stage(
+        `<h2>מצא את הבאג</h2><p class="lead">שתלנו טעות אחת בעותק של הקוד. לחץ על השורה השגויה.</p>${x.x ? `<p class="soft">תזכורת: ${esc(x.x.idea)}</p>` : ''}<div class="src" role="group" aria-label="הקוד עם הטעות">${r.bug.code.map((t, i) => `<button data-b="${i}" class="plain"><u>${x.l + i}</u><span>${esc(t) || ' '}</span></button>`).join('')}</div><p id="say" role="status"></p>`,
+      );
+    }
+    if (x.x && !x.x.old) return showQ(x.x, 'question');
+    const q = live && (await B.question(x.id, (tries[x.id] = (tries[x.id] ?? -1) + 1)));
+    if (!here()) return;
+    q ? showQ(auto(q), 'question') : stage('<p class="lead">אין שאלה טובה לחלק הזה בלי הסבר.</p>');
+  } catch (e) {
+    if (here()) stage(`<p role="alert">${esc(msg(e))}</p>`);
+  }
+}
 let asking = null;
 async function askLesson(x) {
   if (asking) return;
@@ -613,13 +709,17 @@ side.onclick = (e) => {
   if (!b) return;
   const x = N[at.n];
   if (b.id === 'x')
-    return at.tour !== null
-      ? ((at.deep = false), go({ n: at.n }, true))
-      : at.n !== null
-        ? go(at.f ? { f: at.f } : { a: at.a })
-        : at.f
-          ? go({ a: at.a })
-          : go({});
+    return at.news
+      ? go({})
+      : tab === 'test'
+        ? ((tab = 'why'), panel())
+        : at.tour !== null
+          ? ((at.deep = false), go({ n: at.n }, true))
+          : at.n !== null
+            ? go(at.f ? { f: at.f } : { a: at.a })
+            : at.f
+              ? go({ a: at.a })
+              : go({});
   if (b.dataset.n) {
     const i = N.findIndex((y) => y.id === b.dataset.n);
     return i >= 0 && go({ n: i });
@@ -632,89 +732,91 @@ side.onclick = (e) => {
     $('#why').className = '';
     return;
   }
-  if ('q' in b.dataset) return showQ(x, x.x, 3);
+  if (b.dataset.tab) {
+    tab = b.dataset.tab;
+    return panel();
+  }
+  if ('test' in b.dataset) return test(x);
+  if ('on' in b.dataset) return onward();
   if ('ask' in b.dataset) return askLesson(x);
   if ('edit' in b.dataset) return B.edit(x.id);
-  if ('free' in b.dataset)
-    return B.question(x.id, (tries[x.id] = (tries[x.id] ?? -1) + 1)).then((q) =>
-      q
-        ? showQ(x, { q: q.text, o: q.options, a: q.answer, because: q.why }, 2)
-        : ((b.textContent = 'אין שאלה טובה לחלק הזה'), (b.disabled = true)),
-    );
+  if ('read' in b.dataset) return answer(x, 'read', true);
+  if ('no' in b.dataset)
+    return B.waive(x.id, !x.no).then((r) => {
+      x.no = !x.no;
+      Object.assign(D, r);
+      status();
+      panel();
+    });
   if (b.dataset.o) {
-    if (+b.dataset.o !== quiz.a) {
-      // ניחוש לא מדליק תא
-      b.classList.add('no');
-      side.querySelectorAll('.opt').forEach((o) => {
-        o.disabled = true;
-        if (+o.dataset.o === quiz.a) o.classList.add('yes');
-      });
-      const p = document.createElement('p');
-      p.setAttribute('role', 'status');
-      p.textContent = `${quiz.because ? quiz.because + '. ' : ''}התא עוד לא נדלק.`.replace('..', '.');
-      p.style.marginTop = '14px';
-      $('#quiz').append(
-        p,
-        mk(
-          quiz.lv === 2 ? 'שאלה אחרת' : 'לנסות שוב אחרי קריאה',
-          () =>
-            quiz.lv === 2
-              ? B.question(x.id, (tries[x.id] = (tries[x.id] ?? 0) + 1)).then(
-                  (q) => q && showQ(x, { q: q.text, o: q.options, a: q.answer, because: q.why }, 2),
-                )
-              : panel(),
-          true,
-        ),
-      );
-      return p.scrollIntoView({ block: 'nearest' });
-    }
-    b.classList.add('yes');
-    const { lv, because } = quiz;
-    side.querySelectorAll('.opt').forEach((o) => (o.disabled = true));
-    return setTimeout(() => learn(x, lv, because, 'check'), calm ? 0 : 450);
+    const ok = +b.dataset.o === quiz.a;
+    side.querySelectorAll('.opt').forEach((o) => {
+      o.disabled = true;
+      if (+o.dataset.o === quiz.a) o.classList.add('yes');
+    });
+    if (!ok) b.classList.add('no');
+    return setTimeout(() => answer(x, quiz.kind, ok, quiz.because), calm ? 0 : 600);
   }
-  if ('self' in b.dataset) learn(x, 2, '', 'self');
+  if (b.dataset.b) {
+    const { bug } = quiz,
+      ok = +b.dataset.b === bug.row;
+    if (!ok && --quiz.left) {
+      b.classList.add('no');
+      b.disabled = true;
+      return ($('#say').textContent = 'לא השורה הזו. יש לך עוד ניסיון אחד.');
+    }
+    if (!ok) b.classList.add('no');
+    side.querySelectorAll('[data-b]').forEach((l) => {
+      l.disabled = true;
+      if (+l.dataset.b === bug.row) l.classList.add('yes');
+    });
+    return setTimeout(() => answer(x, 'review', ok, '', bug), calm ? 0 : 700);
+  }
 };
 const tries = {};
-async function learn(x, v, because, how) {
+const onward = () => {
+  if (at.tour === null) return go({});
+  at.deep = false;
+  step(1);
+};
+async function answer(x, kind, ok, because = '', bug = null) {
+  const was = score(N),
+    v0 = x.v;
+  let r = { level: kind === 'read' ? Math.max(1, x.v) : ok ? Math.max(2, x.v) : x.v };
   if (live)
     try {
-      v = await B.learn(x.id, v, how);
+      r = await B.answer(x.id, kind, ok);
       x = N.find((y) => y.id === x.id) ?? x;
-      x.ch = false;
+      Object.assign(D, { next: r.next, debt: r.debt });
     } catch (e) {
-      const p = document.createElement('p');
-      p.setAttribute('role', 'alert');
-      p.textContent = msg(e);
-      return side.append(p);
+      return stage(`<p role="alert">${esc(msg(e))}</p>`);
     }
-  const was = score(N);
-  x.v = Math.max(x.v, v);
+  x.v = r.level;
+  x.due = r.due;
+  if (ok) x.ch = false;
+  tab = 'why';
   setDay(now);
-  flash.push({ i: x.i, t: 0 }, ...[...x.up, ...x.down].map((i) => ({ i, t: -0.35, k: 0.45 })));
+  if (x.v > v0) flash.push({ i: x.i, t: 0 }, ...[...x.up, ...x.down].map((i) => ({ i, t: -0.35, k: 0.45 })));
   light();
-  const y = side.scrollTop;
-  panel();
-  const d = score(N) - was,
-    p = document.createElement('p');
-  p.innerHTML = `<b>התא נדלק.</b> עוד ${d.toFixed(2)}% מהפרויקט אצלך.${because ? `<br>${esc(because)}` : ''}`;
-  p.style.marginTop = '18px';
-  const q = side.querySelector('#quiz');
-  q
-    ? q.replaceChildren(
-        p,
-        ...(at.tour !== null
-          ? [
-              mk('להמשיך במסלול', () => {
-                at.deep = false;
-                step(1);
-              }),
-            ]
-          : []),
-      )
-    : side.append(p);
-  side.scrollTop = y;
+  status();
   labels();
+  if (kind === 'read') return panel();
+  const d = score(N) - was,
+    head = !ok ? 'עוד לא' : x.v > v0 ? (x.v === 2 ? 'התא נדלק' : 'התא התחזק') : 'נכון';
+  const more = ok
+    ? `${d > 0.004 ? `עוד ${d.toFixed(2)}% מהפרויקט אצלך. ` : ''}${x.due ? `נבדוק שוב ${when(x.due)}${x.v === 2 ? ', הפעם עם "מצא את הבאג"' : ''}.` : ''}`
+    : kind === 'review'
+      ? 'התא נחלש קצת. נחזור אליו מחר.'
+      : 'טעות היא הדרך הכי טובה לזכור. קרא שוב, ואז נסה שאלה נוספת.';
+  stage(
+    `<p class="won${ok ? ' yes' : ''}">${head}</p>${bug ? `<p>השורה המקורית:</p><pre class="line">${esc(bug.was.trim())}</pre><p>מה ששתלנו:</p><pre class="line bad">${esc(bug.now.trim())}</pre>` : because ? `<p class="lead">${esc(because)}</p>` : ''}<p class="soft">${more}</p>`,
+    ok || kind === 'review'
+      ? `<button class="go" data-on>${at.tour !== null ? (at.stop < T[at.tour].s.length - 1 ? 'לחלק הבא' : 'לסיים') : 'חזרה למוח'}</button>`
+      : '<button class="go" data-tab="why">לקרוא שוב</button>',
+  );
+  const bar = side.querySelector('.lv');
+  bar?.querySelectorAll('i').forEach((e, i) => e.classList.toggle('on', i < x.v));
+  if (bar) bar.nextElementSibling.textContent = LV[x.v];
 }
 const mk = (t, f, alt) => {
   const b = document.createElement('button');
@@ -804,18 +906,20 @@ function drawTour() {
   const s = T[at.tour].s,
     x = N[s[at.stop]],
     last = at.stop === s.length - 1;
-  b.innerHTML = `<p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} תחנה ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${esc(x.x?.idea ?? sub(x))}</p>`;
-  b.append(
-    mk(last ? 'לסיים' : 'לתחנה הבאה', () => step(1)),
-    mk(
-      'להיכנס לעומק',
-      () => {
-        at.deep = true;
-        go({ n: s[at.stop] }, true);
-      },
-      true,
-    ),
-  );
+  const next = (alt) => mk(last ? 'לסיים' : T[at.tour].now ? 'לדלג' : 'לתחנה הבאה', () => step(1), alt),
+    deep = (alt) =>
+      mk(
+        isDue(x) ? 'מצא את הבאג' : 'ללמוד את זה',
+        () => {
+          const due = isDue(x);
+          at.deep = true;
+          go({ n: s[at.stop] }, true);
+          if (due) test(x);
+        },
+        alt,
+      );
+  b.innerHTML = `<p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} ${T[at.tour].now ? 'חלק' : 'תחנה'} ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>`;
+  b.append(...(T[at.tour].now ? [deep, next] : [next, deep]).map((f, i) => f(!!i)));
   if (at.stop) b.append(mk('אחורה', () => step(-1), true));
 }
 
@@ -1042,7 +1146,7 @@ t.max = days.length;
 t.value = days.length;
 let run = false;
 const he = (d) => new Date(d + 'T12:00').toLocaleDateString('he-IL', { day: 'numeric', month: 'long' });
-$('#new').textContent = 'מה השתנה השבוע';
+$('#new').textContent = live ? 'החוב שלי' : 'מה השתנה השבוע';
 $('#new').onclick = () => (at.news ? go({}) : go({ news: true }));
 function setDay(x) {
   now = x;
@@ -1050,9 +1154,12 @@ function setDay(x) {
   t.value = x;
   const k = N.filter((y) => !y.t && y.b <= x).length;
   $('#day').textContent = he(days[Math.min(days.length - 1, Math.floor(x))]);
-  $('#built').textContent = at.news
-    ? `${N.filter((y) => !y.t && y.m >= week).length} חלקים השתנו מאז ${he(days[week])}.`
-    : `מהפרויקט דולק אצלך.\n${((z) => (z === 1 ? 'תא אחד דולק' : `${z} תאים דולקים`))(N.filter((y) => y.b <= x && y.v).length)} מתוך ${k}.`;
+  $('#built').textContent =
+    at.news && !live
+      ? `${N.filter((y) => !y.t && y.m >= week).length} חלקים השתנו מאז ${he(days[week])}.`
+      : live && D.debt && x >= days.length
+        ? `מהקוד כבר אצלך.\n${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}, ${D.debt.paid ? `הבנת ${D.debt.paid}` : 'ועוד לא הבנת אותם'}.` : 'השבוע לא נבנה קוד חדש.'}`
+        : `מהפרויקט דולק אצלך.\n${((z) => (z === 1 ? 'תא אחד דולק' : `${z} תאים דולקים`))(N.filter((y) => y.b <= x && y.v).length)} מתוך ${k}.`;
   if (!run && at.a === null) labels();
 }
 t.oninput = () => {
@@ -1112,6 +1219,12 @@ function frame(ms) {
   cam.setViewOffset(innerWidth, innerHeight, off, offy, innerWidth, innerHeight);
   for (let i = 0; i < S.length; i++) if (i % 4 !== 2) S[i] += (goal[i] - S[i]) * (calm ? 1 : 1 - Math.exp(-dt * 5));
   for (let i = 0; i < n; i++) S[i * 4 + 2] = 0;
+  /* במסך הבית החלקים שמחכים לך נושמים, כדי שגם מוח כבוי יזמין להתחיל */
+  if (live && !calm && at.a === null && at.tour === null && !at.news && D.next?.ids.length && (hint += dt) > 1.1) {
+    hint = 0;
+    const i = N.findIndex((x) => x.id === D.next.ids[hintAt++ % D.next.ids.length]);
+    if (i >= 0) flash.push({ i, t: 0, k: 0.9 });
+  }
   flash = flash.filter((f) => (f.t += dt) < 1.6);
   for (const f of flash) if (f.t > 0) S[f.i * 4 + 2] = Math.max(S[f.i * 4 + 2], (f.k ?? 1) * Math.exp(-f.t * 2.6));
   tex.needsUpdate = true;
@@ -1164,10 +1277,20 @@ async function relink() {
 function learnBtn() {
   const b = $('#learn'),
     x = D.next;
-  b.hidden = !live || !x?.ids.length || at.a !== null || at.tour !== null;
+  b.hidden = !live || !x?.ids.length || at.a !== null || at.tour !== null || at.news;
+  $('#plan').hidden = $('#goal').hidden = b.hidden;
   if (b.hidden) return;
   const c = x.ids.length;
-  b.textContent = `${x.q} (${c === 1 ? 'חלק אחד' : `${c} חלקים`})`;
+  const back = x.review?.length ?? 0;
+  b.textContent = x.q;
+  $('#plan').textContent =
+    `${parts(c)}${back ? `, מתוכם ${back === 1 ? 'חזרה אחת' : `${back} חזרות`}` : ''}. בערך ${c * 2} דקות.`;
+  $('#goal').replaceChildren(
+    ...[0, 1, 2, 3, 4].map((i) =>
+      Object.assign(document.createElement('i'), { className: i < (D.debt?.today ?? 0) ? 'on' : '' }),
+    ),
+  );
+  $('#goal').setAttribute('aria-label', `היום למדת ${D.debt?.today ?? 0} מתוך 5`);
   b.onclick = () => {
     const s = D.next.ids.map((id) => N.findIndex((y) => y.id === id)).filter((i) => i >= 0);
     if (!s.length) return;
@@ -1179,70 +1302,91 @@ function status() {
   learnBtn();
   if (!live) return;
   const s = D.sync,
+    p = D.prep,
     b = $('#sync');
   b.replaceChildren();
-  const add = (t, f) => {
+  const add = (t, f, box = b) => {
     const x = document.createElement(f ? 'button' : 'span');
     x.textContent = t;
     if (f) x.onclick = f;
-    b.append(x);
+    box.append(x);
     return x;
   };
-  add(`${D.name}${s.branch && s.branch !== 'HEAD' ? `, ענף ${s.branch}` : ''}`, async () => {
+  /* בשורה: מצב אחד, ורק מה שדורש ממך פעולה. כל השאר בחלונית החיבורים */
+  add(
+    s.reading
+      ? 'קורא את ההיסטוריה מ-git...'
+      : p?.busy.length
+        ? `Claude מסביר ${parts(p.busy.length)}...`
+        : s.last
+          ? `השתנה ב-${he2(s.last.when)}: ${s.last.names.slice(0, 2).join(', ') || 'קוד נמחק'}${s.last.ids.length > 2 ? ` ועוד ${s.last.ids.length - 2}` : ''}`
+          : s.watching
+            ? 'מסונכרן'
+            : 'הסנכרון החי לא פעיל',
+  );
+  if (note) add(note);
+  if (s.library === 'none' || s.library === 'error')
+    add(libNote || (s.library === 'none' ? 'לחבר את ההסברים מ-GitHub' : 'ההסברים לא מתעדכנים. לחבר שוב'), connectLib);
+  if (s.behind) add(`ב-GitHub יש ${s.behind === 1 ? 'עדכון אחד' : `${s.behind} עדכונים`}. למשוך`, pullCode);
+  const c = $('#conn'),
+    open = $('#gear').getAttribute('aria-expanded') === 'true';
+  c.hidden = !open;
+  if (!open) return;
+  c.replaceChildren();
+  const row = (h, t, label, f) => {
+    const d = document.createElement('div'),
+      x = document.createElement('p');
+    x.innerHTML = `<b>${esc(h)}</b><span>${esc(t)}</span>`;
+    d.append(x);
+    if (label) add(label, f, d);
+    c.append(d);
+  };
+  row('פרויקט', `${D.name}${s.branch && s.branch !== 'HEAD' ? `, ענף ${s.branch}` : ''}`, 'להחליף', async () => {
     const d = await B.pick().catch(() => null);
     if (d) location.reload();
-  }).title = 'להחליף פרויקט';
-  add(
-    s.last
-      ? `השתנה ב-${he2(s.last.when)}: ${s.last.names.join(', ') || 'קוד נמחק'}${s.last.ids.length > 4 ? ` ועוד ${s.last.ids.length - 4}` : ''}`
-      : s.reading
-        ? 'קורא את ההיסטוריה מ-git...'
-        : s.watching
-          ? 'מסונכרן, מחכה לשינויים'
-          : 'הסנכרון החי לא פעיל',
-    s.last?.ids.length
-      ? () => {
-          const i = N.findIndex((x) => x.id === s.last.ids[0]);
-          if (i >= 0) go({ n: i });
-        }
-      : null,
+  });
+  row('GitHub', { ok: 'נבדק כל 5 דקות', none: 'אין ריפו מרוחק', error: 'אין כרגע חיבור' }[s.remote]);
+  row(
+    'ההסברים',
+    { ok: 'מתעדכנים לבד מהריפו הפרטי', none: 'עוד לא מחוברים', error: 'לא מתעדכנים' }[s.library],
+    s.library === 'ok' ? '' : 'לחבר',
+    connectLib,
   );
-  const p = D.prep;
-  if (p) {
-    if (p.link !== 'ok') add(linking ? 'סיימתי, לבדוק שוב' : 'לחבר את Claude', linking ? relink : connect);
-    else {
-      const t = add(p.auto ? 'הסברים אוטומטיים: פעיל' : 'הסברים אוטומטיים: כבוי', () => B.auto(!p.auto));
-      t.setAttribute('aria-pressed', p.auto);
-      t.title = `נוצלו ${p.calls} מתוך ${p.limit} בקשות היום`;
-    }
-    if (p.busy.length) add(`Claude מסביר ${p.busy.length === 1 ? 'חלק אחד' : `${p.busy.length} חלקים`}...`);
-    else if (p.error) add(p.error);
-    if (note) add(note);
-  }
-  if (s.library === 'none' || s.library === 'error') {
-    const e = add(s.library === 'none' ? 'לחבר את ההסברים מ-GitHub' : 'ההסברים לא מתעדכנים. לחבר שוב', async () => {
-      e.disabled = true;
-      e.textContent = 'התחבר ל-GitHub בחלון שנפתח...';
-      try {
-        await B.library();
-      } catch (x) {
-        e.disabled = false;
-        e.textContent = msg(x).slice(0, 140);
-      }
-    });
-  }
-  if (s.behind) {
-    const e = add(`ב-GitHub יש ${s.behind === 1 ? 'עדכון אחד' : `${s.behind} עדכונים`}. למשוך`, async () => {
-      e.disabled = true;
-      e.textContent = 'מושך...';
-      try {
-        await B.pull();
-      } catch (x) {
-        e.textContent = msg(x);
-      }
-    });
-  } else if (s.remote === 'error') add('אין כרגע חיבור ל-GitHub');
+  if (p.link === 'ok')
+    row(
+      'Claude Code',
+      `${p.auto ? 'מסביר לבד קוד חדש' : 'מסביר רק כשאתה מבקש'}. היום ${p.calls} מתוך ${p.limit} בקשות${p.error ? `. ${p.error}` : ''}`,
+      p.auto ? 'לכבות' : 'להפעיל',
+      () => B.auto(!p.auto),
+    );
+  else row('Claude Code', 'לא חובה. משלים הסברים לקוד ישן', linking ? 'לבדוק שוב' : 'לחבר', linking ? relink : connect);
 }
+let libNote = '';
+async function connectLib() {
+  if (libNote.startsWith('התחבר')) return;
+  libNote = 'התחבר ל-GitHub בחלון שנפתח...';
+  status();
+  try {
+    await B.library();
+    libNote = '';
+  } catch (x) {
+    libNote = `${msg(x).slice(0, 110)}. לנסות שוב`;
+  }
+  status();
+}
+async function pullCode() {
+  try {
+    await B.pull();
+  } catch (x) {
+    note = msg(x);
+    status();
+  }
+}
+$('#gear').onclick = () => {
+  const g = $('#gear');
+  g.setAttribute('aria-expanded', g.getAttribute('aria-expanded') !== 'true');
+  status();
+};
 function update(next) {
   const tour =
       at.tour !== null ? { ...T[at.tour], s: T[at.tour].s.map((i) => N[i].id), r: T[at.tour].r?.map((i) => N[i].id) } : null,
@@ -1302,6 +1446,7 @@ function update(next) {
   drawTour();
   light();
   labels();
+  setDay(now);
   status();
   fresh.forEach((k, j) => {
     const i = N.findIndex((x) => x.id === k);
@@ -1324,7 +1469,7 @@ if (live) {
           open ||= x.i === at.n;
         }
       });
-      if (open && !side.querySelector('[data-o]')) panel();
+      if (open && tab !== 'test') panel();
       if (at.n !== null || at.f) labels();
     }
   });
@@ -1339,6 +1484,9 @@ $('#load').remove();
 $('#new').addEventListener('click', () => setDay(now));
 renderer.setAnimationLoop(frame);
 window.brain = {
+  get quiz() {
+    return quiz;
+  },
   update,
   go,
   startTour,

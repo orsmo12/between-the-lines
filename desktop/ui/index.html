@@ -238,14 +238,17 @@
         <p id="built"></p>
         <p id="demo">רמות ההבנה לדוגמה</p>
         <button id="learn" class="go" hidden></button>
+        <p id="plan" class="soft" hidden></p>
+        <div id="goal" role="img" hidden></div>
       </div>
       <div id="ask">
-        <label for="q" hidden>שאל את הפרויקט</label><input id="q" autocomplete="off" placeholder="שאל את הפרויקט" />
+        <label for="q" hidden>חיפוש בפרויקט</label><input id="q" autocomplete="off" placeholder="חיפוש: חלק, קובץ או מסלול" />
         <ul id="sug" hidden></ul>
       </div>
     </div>
     <nav id="path" aria-label="איפה אני"></nav>
     <div id="labels"></div>
+    <div id="conn" hidden></div>
     <div id="tip" hidden></div>
 
     <style>
@@ -254,7 +257,7 @@
         top: 92px;
         bottom: 104px;
         left: 22px;
-        width: min(430px, 42vw);
+        width: min(510px, 44vw);
         border-radius: 22px;
         background: var(--panel);
         overflow: auto;
@@ -318,18 +321,17 @@
         margin: 12px -24px 0;
         padding: 10px 0;
         background: #05070c;
-        overflow-x: auto;
-        font-size: 12.5px;
+        font-size: 13px;
         line-height: 1.75;
       }
       .src button,
       .src div {
         display: flex;
         gap: 12px;
-        width: max-content;
-        min-width: 100%;
-        padding: 0 24px;
-        white-space: pre;
+        width: 100%;
+        padding: 0 24px 0 16px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
         font: inherit;
         font-family: 'JetBrains Mono', Consolas, monospace;
       }
@@ -550,6 +552,186 @@
         min-height: 44px;
         padding: 0 18px;
       }
+      #plan {
+        margin: 6px 0 0;
+        font-size: 14px;
+      }
+      #goal {
+        display: flex;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      #goal i {
+        width: 26px;
+        height: 5px;
+        border-radius: 3px;
+        background: #ffffff26;
+      }
+      #goal i.on {
+        background: #eef1f6;
+        box-shadow: 0 0 10px #eef1f6;
+      }
+      #side {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+      }
+      #side header {
+        padding: 22px 24px 0;
+        position: relative;
+      }
+      #side #body {
+        padding: 6px 24px 26px;
+        flex: 1;
+      }
+      #side footer {
+        position: sticky;
+        bottom: 0;
+        padding: 14px 24px 18px;
+        background: linear-gradient(transparent, #10141d 34%);
+      }
+      #side footer .go {
+        margin: 0;
+        width: 100%;
+        justify-content: center;
+      }
+      .lead {
+        font-size: 18px;
+        line-height: 1.5;
+        margin-top: 10px !important;
+      }
+      .tabs {
+        display: flex;
+        gap: 22px;
+        margin-top: 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .tabs button {
+        min-height: 44px;
+        color: var(--soft);
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+      }
+      .tabs button[aria-selected='true'] {
+        color: var(--ink);
+        border-color: var(--hue);
+      }
+      .more {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 20px;
+        margin-top: 22px;
+        font-size: 14px;
+      }
+      .src,
+      .line {
+        font-variant-ligatures: none; /* == ו-!= חייבים להיראות כמו בקוד */
+      }
+      .src button.plain {
+        background: none;
+      }
+      .src button.plain:hover {
+        background: #ffffff1a;
+      }
+      .src button.no {
+        opacity: 0.45;
+        text-decoration: line-through;
+      }
+      .src button.yes {
+        background: color-mix(in srgb, var(--hue) 45%, transparent);
+      }
+      .won {
+        font-size: 34px;
+        line-height: 1.2;
+        font-weight: 500;
+        margin: 22px 0 8px !important;
+      }
+      .won.yes {
+        color: var(--hue);
+      }
+      .line {
+        direction: ltr;
+        text-align: left;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: #05070c;
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin: 6px 0 14px;
+        font-size: 13px;
+      }
+      .line.bad {
+        color: #ffb3a8;
+      }
+      .sum {
+        display: flex;
+        gap: 26px;
+        margin: 14px 0 6px;
+      }
+      .sum div {
+        display: flex;
+        flex-direction: column-reverse;
+      }
+      .sum dt {
+        color: var(--soft);
+        font-size: 14px;
+      }
+      .sum dd {
+        margin: 0;
+        font-size: 34px;
+        line-height: 1.1;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+      }
+      #gear {
+        display: none;
+        flex: none;
+        min-height: 48px;
+        padding: 0 6px;
+        color: var(--soft);
+      }
+      .live #gear {
+        display: block;
+      }
+      #gear:hover {
+        color: var(--ink);
+      }
+      #conn {
+        position: fixed;
+        bottom: 96px;
+        left: 26px;
+        width: min(400px, calc(100vw - 32px));
+        padding: 8px 20px;
+        border-radius: 18px;
+        background: #161b26;
+        z-index: 6;
+      }
+      #conn > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 10px 0;
+      }
+      #conn p {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.4;
+      }
+      #conn b {
+        display: block;
+        font-weight: 500;
+        font-size: 16px;
+      }
+      #conn span {
+        color: var(--soft);
+      }
+      #conn button {
+        flex: none;
+        min-height: 44px;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
       #demo {
         display: none;
         margin: 2px 0 0;
@@ -632,6 +814,7 @@
           ><span id="sync"></span>
         </p>
       </div>
+      <button id="gear" aria-expanded="false" aria-controls="conn">חיבורים</button>
       <button id="new" aria-pressed="false"></button>
     </div>
     <div id="load">טוען את המוח...</div>

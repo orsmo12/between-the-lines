@@ -77,9 +77,15 @@ async function open(root: string) {
     backup,
     (what) =>
       what === 'status'
-        ? win?.webContents.send('status', { sync: e.sync, prep: e.prep, next: e.next() })
+        ? win?.webContents.send('status', { sync: e.sync, prep: e.prep, next: e.next(), debt: e.debt() })
         : what === 'lessons'
-          ? win?.webContents.send('status', { sync: e.sync, prep: e.prep, next: e.next(), lessons: e.ready4screen() })
+          ? win?.webContents.send('status', {
+              sync: e.sync,
+              prep: e.prep,
+              next: e.next(),
+              debt: e.debt(),
+              lessons: e.ready4screen(),
+            })
           : void send().catch((x) => log(String(x))),
     log,
     library || undefined,
@@ -127,9 +133,17 @@ on('pick', async () => {
   const r = await dialog.showOpenDialog(win!, { title: 'בחירת פרויקט', properties: ['openDirectory'] });
   return r.canceled ? null : open(r.filePaths[0]);
 });
-on('learn', (id: string, level: number, via: string) =>
-  need().learn(String(id), Math.min(3, Math.max(1, Math.trunc(level))) as 1 | 2 | 3, via === 'check' ? 'check' : 'self'),
-);
+on('answer', async (id: string, kind: string, ok: boolean) => {
+  const e = need(),
+    r = await e.answer(String(id), kind === 'review' || kind === 'question' ? kind : 'read', ok === true);
+  return { ...r, next: e.next(), debt: e.debt() };
+});
+on('review', (id: string) => need().review(String(id)));
+on('waive', async (id: string, v: boolean) => {
+  const e = need();
+  await e.waive(String(id), v === true);
+  return { next: e.next(), debt: e.debt() };
+});
 on('lesson', (id: string) => need().lesson(String(id)));
 on('question', (id: string, attempt: number) => need().question(String(id), Math.max(0, Math.trunc(attempt) || 0)));
 on('auto', (v: boolean) => need().setAuto(v === true));

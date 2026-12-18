@@ -10,7 +10,8 @@
 
 - **Your project as a brain.** Every cell is a function, file or database table. Cells light up as you understand them.
 - **Every line is real.** A connection is drawn only if a specific line of code proves it, and you can see that file and line.
-- **Explanation first, then one question.** What it does, why it was built that way, and what the alternative was. A wrong answer does not light the cell.
+- **Understanding is earned over time.** First an explanation and one question. At least a day later, *find the bug*: one real line of the function has been changed, and you point to it. Then again after a week.
+- **Debt, with interest.** See how much was built this week, how much of it you understood, and what costs the most to leave open: important code that keeps changing. You can also choose not to learn something.
 - **Live sync.** When the code changes, the cells you understood dim, and the new code moves to the front of the queue.
 - **Explanations from the source.** The agent that writes the code also writes why, into a separate private repository. Each one is tied to the exact git version of the function it describes.
 - **Growth replay.** Watch the project grow, commit by commit, from its git history.
@@ -28,6 +29,7 @@ A few decisions worth reading:
 
 - **Functions are compared by normalized body hash**, not by text, so formatting and comments never count as a change.
 - **Two sides that never call each other still connect.** A Python job that writes to a table and a web app that reads it are linked through that table.
+- **Planted bugs are fair.** They flip a decision (`and` / `or`, `==` / `!=`), never a boundary you could not know, and never text or comments. Needs no AI.
 - **AI output is never trusted.** Explanations must match a schema, cite lines that exist, and have distinct answers, or they are thrown away.
 - **Your code stays on your machine** unless you ask Claude for an explanation. Your progress is kept out of git.
 
@@ -44,7 +46,7 @@ On Windows you can double-click `start.bat`. Explanations by Claude are optional
 
 ## Status
 
-Early version, in active development. The interface is in Hebrew. Next: stronger checks of understanding, and React support.
+Early version, in active development. The interface is in Hebrew. Next: explaining decisions and not only functions, and React support.
 
 Designed and directed by [Or Smolarchik](https://github.com/orsmo12), built with Claude Code.
 

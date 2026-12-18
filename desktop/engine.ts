@@ -20,7 +20,7 @@ const git = (cwd: string, ...args: string[]) =>
   );
 const sha = (s: string) => createHash('sha1').update(s).digest('hex');
 const isFile = (u: c.Unit) => u.kind === 'file' || u.kind === 'opaque';
-const EMPTY: Growth = { head: '', key: '', days: [], birth: {}, last: {} };
+const EMPTY: Growth = { head: '', key: '', days: [], birth: {}, last: {}, turns: {} };
 const PALETTE = ['#ff6f61', '#39d0ff', '#ffcf3f', '#6fe38f', '#ff67c8', '#6d9bff', '#ffa24a', '#b79bff'];
 
 /** כמה הסברים מוכנים מחכים לך, וכמה נכנסים לבקשה אחת */
@@ -52,6 +52,8 @@ interface Growth {
   days: string[];
   birth: Record<string, number>;
   last: Record<string, [string, number]>;
+  /** כמה commits שינו כל פונקציה */
+  turns: Record<string, number>;
 }
 
 /**
@@ -167,7 +169,7 @@ export class Engine {
   }
 
   /** מתי כל חלק נולד ומתי השתנה לאחרונה, מתוך git. נשמר, ומתחדש רק כשיש commit חדש */
-  private growthKey = () => sha(JSON.stringify([this.config.exclude, this.config.tiers, c.FPV])).slice(0, 12);
+  private growthKey = () => sha(JSON.stringify([2, this.config.exclude, this.config.tiers, c.FPV])).slice(0, 12);
   private async cached(head: string) {
     const g = (await this.store.readCache('growth.json')) as Growth | undefined;
     return g?.head === head && g.key === this.growthKey() ? g : undefined;
@@ -204,7 +206,7 @@ export class Engine {
         () => true,
         () => false,
       ));
-    const g: Growth = inc ? { ...old!, head } : { head, key, days: [], birth: {}, last: {} },
+    const g: Growth = inc ? { ...old!, head } : { head, key, days: [], birth: {}, last: {}, turns: {} },
       tier = c.tierResolver(this.config);
     const raw = await git(
       this.root,
@@ -243,7 +245,10 @@ export class Engine {
         for (const u of c.extract(f, blobs.get(b) ?? '').units)
           if (u.measured) {
             g.birth[u.id] ??= i;
-            if (g.last[u.id]?.[0] !== u.body) g.last[u.id] = [u.body, i];
+            if (g.last[u.id]?.[0] !== u.body) {
+              g.last[u.id] = [u.body, i];
+              g.turns[u.id] = (g.turns[u.id] ?? 0) + 1;
+            }
           }
     }
     await this.store.writeCache('growth.json', g);
@@ -363,6 +368,8 @@ export class Engine {
         more: isFile(u) ? 0 : Math.max(0, t.length - 60),
         v: this.level(u),
         ch: !!r && r.level > 0 && c.changed(r, u),
+        due: r?.due,
+        no: this.state.waived?.includes(u.id) || undefined,
       };
     });
     us.forEach((u, i) => {
@@ -424,6 +431,7 @@ export class Engine {
       sync: this.sync,
       prep: this.prep,
       next: this.next(),
+      debt: this.debt(),
       layout: (await this.store.readCache('layout.json')) ?? {},
     };
   }
@@ -451,14 +459,58 @@ export class Engine {
     if (!u?.measured) throw new Error('החלק הזה כבר לא קיים בקוד.');
     return u;
   }
-  async learn(id: string, level: 1 | 2 | 3, via: 'self' | 'check') {
+  /**
+   * קראתי = 1. תשובה נכונה = 2. אחרי יום לפחות, "מצא את הבאג" = 3. ואחרי עוד שבוע = 4.
+   * ביום שבו קראת את הקוד אתה זוכר אותו, לא בהכרח מבין אותו. לכן רמה 3 לא נפתחת באותו יום.
+   */
+  async answer(id: string, kind: 'read' | 'question' | 'review', ok: boolean, now = new Date()) {
     const u = this.unit(id),
-      shown = this.level(u);
-    c.setLevel(this.state, u, Math.max(level, shown) as c.Level, via);
+      was = this.level(u),
+      due = this.due(u, now);
+    const level =
+      kind === 'read'
+        ? Math.max(1, was)
+        : kind === 'question'
+          ? ok
+            ? Math.max(2, was)
+            : was
+          : !due
+            ? was
+            : ok
+              ? Math.min(4, was + 1)
+              : 2;
+    await this.store.event({ type: 'answer', id, kind, ok, level });
+    if (kind === 'question' && !ok) return { level: was, due: this.state.nodes[id]?.due };
+    const r = c.setLevel(this.state, u, level as c.Level, kind === 'read' ? 'self' : 'check', now);
+    if (level < 2) delete r.due;
+    else if (level !== was || due || !r.due)
+      r.due = level === 2 ? c.tomorrow(now) : new Date(+now + (level === 3 ? 7 : 45) * 864e5).toISOString();
     await this.store.save(this.state);
-    await this.store.event({ type: 'level', id, level, via });
-    return this.level(u);
+    return { level, due: r.due };
   }
+  /** הגיע הזמן לבדוק שוב, והקוד הוא עדיין אותו קוד */
+  private due(u: c.Unit, now = new Date()) {
+    const r = this.state.nodes[u.id];
+    return !!r?.due && this.level(u) >= 2 && !c.changed(r, u) && +new Date(r.due) <= +now;
+  }
+  /** "מצא את הבאג", או שאלה מהקוד כשאין בפונקציה מקום הוגן לשתול בו טעות */
+  async review(id: string) {
+    const u = this.unit(id),
+      seed = parseInt(sha(`${u.body}${this.state.nodes[id]?.due ?? ''}`).slice(0, 8), 16),
+      bug = c.plant(u, await readFile(join(this.root, u.file), 'utf8'), seed);
+    if (bug) return { bug };
+    const q = this.question(id, seed % 5) ?? this.question(id);
+    return q ? { q } : null;
+  }
+  async waive(id: string, on: boolean) {
+    const s = new Set(this.state.waived ?? []);
+    if (on) s.add(this.unit(id).id);
+    else s.delete(id);
+    this.state.waived = [...s];
+    await this.store.save(this.state);
+    await this.store.event({ type: 'waive', id, on });
+  }
+
   /** שאלה מתוך הקוד עצמו, בלי מודל ובלי טוקנים */
   question(id: string, attempt = 0): c.Question | null {
     const u = this.unit(id);
@@ -647,34 +699,74 @@ export class Engine {
   }
 
   /** מה ללמוד עכשיו: קודם מה שנבנה או השתנה, ואחר כך החלקים החשובים ביותר שעוד לא הבנת */
-  private order(): c.Unit[] {
+  private importance = (u: c.Unit) =>
+    (this.project.weights.get(u.id) ?? 0) * (1 + Math.log2(1 + (this.project.graph.usedBy.get(u.id)?.size ?? 0)));
+  /** ה-commit האחרון ששינה את הפונקציה. שינוי שעוד אין לו commit הוא "עכשיו" */
+  private touched(u: c.Unit) {
     const g = this.growth!,
-      now = g.days.length,
-      from = c.localDay(new Date(Date.now() - 2 * 864e5)),
-      week = g.days.findIndex((d) => d >= from),
-      since = week < 0 ? now : week;
-    const changed = (u: c.Unit) => {
-        const l = g.last[u.id];
-        return !l || l[0] !== u.body ? now : l[1];
-      },
-      fn = (u: c.Unit) => !isFile(u);
-    const q = c.queue(this.project, this.state, this.history, 3).filter(fn),
-      w = (u: c.Unit) =>
-        (this.project.weights.get(u.id) ?? 0) * (1 + Math.log2(1 + (this.project.graph.usedBy.get(u.id)?.size ?? 0)));
-    const fresh = q.filter((u) => changed(u) >= since).sort((a, b) => changed(b) - changed(a) || w(b) - w(a)),
-      rest = q.filter((u) => changed(u) < since).sort((a, b) => w(b) - w(a));
+      l = g.last[u.id];
+    return !l || l[0] !== u.body ? g.days.length : l[1];
+  }
+  private since(days: number) {
+    const g = this.growth!,
+      from = c.localDay(new Date(Date.now() - days * 864e5)),
+      i = g.days.findIndex((d) => d >= from);
+    return i < 0 ? g.days.length : i;
+  }
+  private unpaid() {
+    const no = new Set(this.state.waived ?? []);
+    return c.unitsOf(this.project).filter((u) => !isFile(u) && !no.has(u.id) && this.level(u) < 2);
+  }
+  /** לחוב יש ריבית: קוד שמשתנה הרבה יעלה לך שוב ושוב עד שתבין אותו */
+  private interest = (u: c.Unit) => this.importance(u) * (1 + Math.log2(1 + (this.growth!.turns[u.id] ?? 1)));
+  private order(): c.Unit[] {
+    const since = this.since(2),
+      q = this.unpaid(),
+      t = (u: c.Unit) => this.touched(u),
+      w = this.interest;
+    const fresh = q.filter((u) => t(u) >= since).sort((a, b) => t(b) - t(a) || w(b) - w(a)),
+      rest = q.filter((u) => t(u) < since).sort((a, b) => w(b) - w(a));
     return [...fresh, ...rest];
   }
   next() {
     const all = this.order(),
       fresh = new Set(this.sync.last?.ids ?? []),
       ready = all.filter((u) => this.ready(u)),
-      news = ready.filter((u) => fresh.has(u.id));
-    const pick = (news.length ? news : ready).slice(0, 5);
+      news = ready.filter((u) => fresh.has(u.id)),
+      again = c.unitsOf(this.project).filter((u) => this.due(u));
+    // קודם חזרה קצרה, ואחר כך חומר חדש. ביחד לא יותר מחמישה
+    const back = again.sort((a, b) => this.importance(b) - this.importance(a)).slice(0, 3),
+      pick = [...back, ...(news.length ? news : ready).slice(0, 5 - back.length)];
     return {
       q: news.length ? 'מה נבנה עכשיו' : 'מה ללמוד עכשיו',
       ids: pick.map((u) => u.id),
+      review: back.map((u) => u.id),
       waiting: all.length - ready.length,
+    };
+  }
+  /** החוב: כמה נבנה השבוע, כמה ממנו הבנת, ומה הכי יקר להשאיר פתוח */
+  debt() {
+    const week = this.since(7),
+      from = Date.now() - 7 * 864e5,
+      no = new Set(this.state.waived ?? []),
+      fns = c.unitsOf(this.project).filter((u) => !isFile(u)),
+      built = this.growth!.days.length ? fns.filter((u) => this.touched(u) >= week && !no.has(u.id)) : [];
+    return {
+      built: built.length,
+      paid: built.filter((u) => this.level(u) >= 2).length,
+      learned: fns.filter((u) => this.level(u) >= 2 && +new Date(this.state.nodes[u.id].levelAt) >= from).length,
+      today: fns.filter((u) => this.level(u) >= 2 && c.localDay(new Date(this.state.nodes[u.id].levelAt)) === c.localDay())
+        .length,
+      waived: fns.filter((u) => no.has(u.id)).length,
+      top: this.unpaid()
+        .sort((a, b) => this.interest(b) - this.interest(a))
+        .slice(0, 15)
+        .map((u) => ({
+          id: u.id,
+          turns: this.growth!.turns[u.id] ?? 0,
+          users: this.project.graph.usedBy.get(u.id)?.size ?? 0,
+          fresh: this.touched(u) >= week,
+        })),
     };
   }
   async setAuto(on: boolean) {

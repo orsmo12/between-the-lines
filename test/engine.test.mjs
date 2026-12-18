@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 const req = createRequire(import.meta.url),
   { Engine } = req('../dist/engine.cjs'),
@@ -486,6 +486,202 @@ test('חוב: מה שנבנה השבוע, מה שהבנת, ומה שוויתרת
     await s.e.waive(b, false);
     assert.ok(s.e.debt().top.some((x) => x.id === b));
   } finally {
+    await s.done();
+  }
+});
+
+test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת, ורק אם היא על אותו קוד', async () => {
+  const s = await setup(),
+    { Library, parseAnswers } = req('../dist/engine.cjs'),
+    up = join(s.top, 'data.git'),
+    w = join(s.top, 'w');
+  const { build } = await import('esbuild'),
+    out = join(s.top, 'sync.mjs');
+  await build({
+    entryPoints: [fileURLToPath(new URL('../phone/sync.js', import.meta.url))],
+    bundle: true,
+    format: 'esm',
+    outfile: out,
+  });
+  const keys = ['localStorage', 'fetch', 'dispatchEvent'],
+    old = keys.map((k) => Object.getOwnPropertyDescriptor(globalThis, k)),
+    mem = new Map(),
+    put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  let e;
+  try {
+    g(s.top, 'init', '-q', '--bare', '-b', 'main', up);
+    g(s.top, 'clone', '-q', up, w);
+    g(w, 'checkout', '-q', '-B', 'main');
+    mkdirSync(join(w, 'proj/parts'), { recursive: true });
+    writeFileSync(
+      join(w, 'proj/parts/one.py.json'),
+      JSON.stringify({
+        file: 'one.py',
+        about: 'קובץ',
+        parts: {
+          alpha: {
+            blob: g(s.a, 'hash-object', 'one.py').trim(),
+            title: 'ראשון',
+            idea: 'א',
+            example: 'ב',
+            why: 'ג',
+            why_known: true,
+            alternative: 'ד',
+            lines: [{ code: 'return sorted(out', text: 'שורה' }],
+            question: { text: 'מה?', answer: 'כן', wrong: ['לא', 'אולי'], because: 'ככה' },
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(w, 'proj/tours.json'),
+      JSON.stringify([{ q: 'איך?', s: [A, 'one.py::function::beta'], p: ['א', 'ב', 'ג'] }]),
+    );
+    g(w, 'add', '.');
+    g(w, 'commit', '-qm', 'one');
+    g(w, 'push', '-q', 'origin', 'main');
+    e = new Engine(
+      s.a,
+      join(s.top, 'bak3'),
+      () => {},
+      () => {},
+      new Library(join(s.top, 'data'), up, 'proj'),
+    );
+    await e.open();
+    await e.settled();
+    await e.connectLibrary();
+    const level = async () => (await e.snapshot()).nodes.find((n) => n.id === A).v,
+      heads = () => g(up, 'branch', '--format=%(refname:short)').trim().split('\n');
+    await e.syncPhone();
+    assert.deepEqual(heads(), ['main'], 'בלי הסכמה לא נכתב כלום');
+    await e.setPhone(true);
+    assert.equal(e.sync.phone.error, '');
+    assert.deepEqual(heads(), ['main', 'phone']);
+    const tip = () => g(up, 'rev-parse', 'phone').trim(),
+      first = tip();
+    await e.syncPhone();
+    assert.equal(tip(), first, 'כלום לא השתנה, אז לא דוחפים');
+
+    /* GitHub מדומה מעל אותו ריפו: אותן כתובות, אותם קודי שגיאה */
+    let offline = false,
+      race = null;
+    const show = (f) => g(up, 'show', `phone:${f}`),
+      reply = (status, body = '') => ({ ok: status < 300, status, text: async () => body, json: async () => JSON.parse(body) });
+    put('localStorage', {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, v),
+      removeItem: (k) => mem.delete(k),
+    });
+    put('dispatchEvent', () => {});
+    put('fetch', async (url, opt) => {
+      if (offline) throw new TypeError('failed');
+      const u = new URL(url),
+        f = /contents\/(.+)$/.exec(u.pathname)?.[1];
+      assert.equal(u.origin, 'https://api.github.com');
+      if (opt.headers.Authorization && opt.headers.Authorization !== 'Bearer good') return reply(401);
+      if (u.pathname.endsWith('/commits/HEAD'))
+        return u.pathname.includes('/o/data/') ? reply(200, g(up, 'rev-parse', 'main')) : reply(404);
+      if (!f) return reply(200, '{}');
+      let text;
+      try {
+        text = show(f);
+      } catch {
+        if (opt.method !== 'PUT') return reply(404);
+      }
+      const sha = text === undefined ? undefined : g(up, 'rev-parse', `phone:${f}`).trim();
+      if (opt.method !== 'PUT')
+        return reply(
+          200,
+          opt.headers.Accept.includes('raw') ? text : JSON.stringify({ sha, content: Buffer.from(text).toString('base64') }),
+        );
+      if (race) await race();
+      const b = JSON.parse(opt.body);
+      if ((b.sha ?? '') !== (text === undefined ? '' : g(up, 'rev-parse', `phone:${f}`).trim())) return reply(409);
+      const c = join(s.top, `c${Math.random()}`);
+      g(s.top, 'clone', '-q', '-b', 'phone', up, c);
+      writeFileSync(join(c, f), Buffer.from(b.content, 'base64'));
+      g(c, 'add', '.');
+      g(c, 'commit', '-qm', 'answer');
+      g(c, 'push', '-q', 'origin', 'phone');
+      return reply(200, '{}');
+    });
+    const { Sync } = await import(pathToFileURL(out).href),
+      ph = new Sync();
+    await assert.rejects(ph.connect('o/data', 'proj', 'bad'), /לא תקין/);
+    assert.equal(mem.get('btl.token'), undefined, 'מפתח שגוי לא נשמר');
+    await ph.connect('o/data', 'proj', 'good');
+    const p = () => ph.parts().find((x) => x.id === A);
+    assert.equal(p().x.t, 'ראשון');
+    assert.deepEqual(p().x.lines, [['return sorted(out, key=lambda v: v * 2)', 'שורה']]);
+    assert.ok(p().x.r.code.length <= 12 && p().x.r.code[p().x.r.row].trim() !== p().x.r.was, 'השורה עם הטעות נמצאת בקטע');
+    assert.deepEqual(ph.brain.routes[0].p, ['א', 'ב', 'ג']);
+    assert.ok(!JSON.stringify(ph.brain).includes('httpx.post'), 'קוד בלי הסבר לא נשלח');
+
+    offline = true;
+    ph.answer(p(), 'question', true);
+    await ph.busy;
+    assert.equal(p().v, 2, 'גם בלי רשת רואים את ההתקדמות');
+    assert.equal(ph.status().s, 'בלי רשת');
+    offline = false;
+    await ph.run();
+    assert.equal(ph.status().s, 'נשמר');
+    assert.equal(await level(), 0);
+    await e.syncPhone();
+    assert.equal(await level(), 2, 'המחשב קלט');
+    await e.syncPhone();
+    const log = readFileSync(join(s.a, '.between-the-lines/events.jsonl'), 'utf8')
+      .split('\n')
+      .filter((l) => l.includes('"phone"'));
+    assert.equal(log.length, 1, 'אותה תשובה לא נספרת פעמיים');
+    await ph.run();
+    assert.equal(ph.mine.length, 0);
+    assert.equal(ph.status().s, 'מעודכן');
+
+    writeFileSync(join(w, 'x.txt'), 'x');
+    g(w, 'add', '.');
+    g(w, 'commit', '-qm', 'two');
+    g(w, 'push', '-q', 'origin', 'main');
+    await ph.run();
+    assert.equal(ph.status().s, 'יש חדש שלא כאן', 'הטלפון יודע שהמחשב מאחור');
+    await e.checkRemote();
+    await ph.run();
+    assert.equal(ph.status().s, 'מעודכן');
+
+    const q = p();
+    writeFileSync(join(s.a, 'one.py'), readFileSync(join(s.a, 'one.py'), 'utf8').replace('* 1 +', '* 5 +'));
+    await e.refresh();
+    const before = await level();
+    ph.mine = [];
+    ph.answer({ ...q, b: 'קוד ישן' }, 'review', false);
+    await ph.busy;
+    await e.syncPhone();
+    assert.equal(await level(), before, 'תשובה על קוד שכבר השתנה לא נספרת');
+    assert.equal(e.sync.phone.error, '');
+
+    /* המחשב והטלפון כותבים באותו רגע: אף תשובה לא הולכת לאיבוד */
+    await ph.run();
+    race = async () => {
+      race = null;
+      e.state.nodes[A] = { ...e.state.nodes[A], level: 3 };
+      await e.syncPhone();
+    };
+    ph.answer({ ...p(), b: 'x' }, 'question', true);
+    await ph.busy;
+    assert.equal(ph.error, '');
+    assert.equal(
+      parseAnswers(show('proj/answers.jsonl')).some((x) => x.e === ph.mine[0]?.e),
+      true,
+    );
+
+    assert.equal(parseAnswers('{"e":"1"}\nלא json\n\n').length, 0);
+    await e.setPhone(false);
+    const still = tip();
+    await e.answer(A, 'read', true);
+    await e.syncPhone();
+    assert.equal(tip(), still, 'כבוי זה כבוי');
+  } finally {
+    keys.forEach((k, i) => (old[i] ? Object.defineProperty(globalThis, k, old[i]) : delete globalThis[k]));
+    await e?.stop();
     await s.done();
   }
 });

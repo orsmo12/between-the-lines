@@ -31,6 +31,45 @@ const plain = (doc: string) =>
     .trim()
     .replace(/^\d{1,2}\.\d{1,2}:\s*/, '') // תאריך השינוי. מועיל למי שכתב, לא למי שלומד
     .slice(0, 230);
+/** טביעה קצרה של הפונקציה. לפיה יודעים שהתשובה מהטלפון היא על אותו קוד */
+const mark = (u: c.Unit) => sha(u.body + u.sig).slice(0, 12);
+interface PhoneAnswer {
+  e: string;
+  t: string;
+  id: string;
+  kind: 'question' | 'review';
+  ok: boolean;
+  b: string;
+}
+/** הקובץ מגיע מבחוץ, ולכן כל שורה נבדקת. שורה פגומה נזרקת, והשאר נקלטות */
+export function parseAnswers(text: string): PhoneAnswer[] {
+  const out: PhoneAnswer[] = [];
+  for (const l of text.split('\n').slice(-2000))
+    try {
+      const x = JSON.parse(l);
+      if (
+        [x.e, x.t, x.id, x.b].every((v) => typeof v === 'string' && v && v.length < 400) &&
+        (x.kind === 'question' || x.kind === 'review') &&
+        typeof x.ok === 'boolean' &&
+        !Number.isNaN(+new Date(x.t))
+      )
+        out.push(x);
+    } catch {
+      /* שורה ריקה או פגומה */
+    }
+  return out.sort((a, b) => +new Date(a.t) - +new Date(b.t));
+}
+/** בטלפון נכנסות 12 שורות. החלון זז לפי השורה, כדי שהמקום בו לא יסגיר את הטעות */
+const ROWS = 12;
+function shortReview(r: Awaited<ReturnType<Engine['review']>>) {
+  if (!r) return null;
+  if ('q' in r && r.q) return { q: r.q.text, o: r.q.options, a: r.q.answer, because: r.q.why };
+  const b = (r as { bug: c.Bug }).bug,
+    from = Math.max(0, Math.min(b.row - 2 - (b.row % 7), b.code.length - ROWS)),
+    code = b.code.slice(from, from + ROWS),
+    pad = Math.min(...code.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
+  return { code: code.map((l) => l.slice(pad)), row: b.row - from, was: b.was.trim() };
+}
 const isFile = (u: c.Unit) => u.kind === 'file' || u.kind === 'opaque';
 const EMPTY: Growth = { head: '', key: '', days: [], birth: {}, last: {}, turns: {} };
 const PALETTE = ['#ff6f61', '#39d0ff', '#ffcf3f', '#6fe38f', '#ff67c8', '#6d9bff', '#ffa24a', '#b79bff'];
@@ -57,6 +96,8 @@ export interface Sync {
   reading: boolean;
   /** הריפו הפרטי עם ההסברים */
   library: LibraryState;
+  /** הטלפון: כבוי עד שמדליקים. at = הפעם האחרונה שהמחשב דיבר עם הענף שלו */
+  phone: { on: boolean; at: string; error: string };
 }
 interface Growth {
   head: string;
@@ -86,7 +127,17 @@ export class Engine {
   private head = '';
   private bodies = new Map<string, string>();
   private closed = false;
-  sync: Sync = { at: '', last: null, branch: '', remote: 'none', behind: 0, watching: false, reading: false, library: 'none' };
+  sync: Sync = {
+    at: '',
+    last: null,
+    branch: '',
+    remote: 'none',
+    behind: 0,
+    watching: false,
+    reading: false,
+    library: 'none',
+    phone: { on: false, at: '', error: '' },
+  };
   constructor(
     readonly root: string,
     backupDir: string,
@@ -129,6 +180,7 @@ export class Engine {
     await this.loadLessons();
     this.prep.auto = !!(await this.store.readCache('prep.json'))?.auto;
     this.prep.limit = this.config.dailyCalls;
+    this.sync.phone.on = !!(await this.store.readCache('phone.json'))?.on;
     await this.refresh(true);
     await this.importLibrary().catch((e) => this.log(`הסברים: ${e.message}`));
   }
@@ -506,33 +558,19 @@ export class Engine {
     if (!u?.measured) throw new Error('החלק הזה כבר לא קיים בקוד.');
     return u;
   }
-  /**
-   * קראתי = 1. תשובה נכונה = 2. אחרי יום לפחות, "מצא את הבאג" = 3. ואחרי עוד שבוע = 4.
-   * ביום שבו קראת את הקוד אתה זוכר אותו, לא בהכרח מבין אותו. לכן רמה 3 לא נפתחת באותו יום.
-   */
-  async answer(id: string, kind: 'read' | 'question' | 'review', ok: boolean, now = new Date()) {
+  /** הכלל עצמו ב-core/level.ts. from = תשובה שהגיעה מהטלפון */
+  async answer(id: string, kind: c.Kind3, ok: boolean, now = new Date(), from?: 'phone') {
     const u = this.unit(id),
       was = this.level(u),
       due = this.due(u, now),
       old = !this.state.nodes[id]?.due; // רמה מהשיטה הישנה: תשובה אחת, בלי תאריך חזרה
-    const level =
-      kind === 'read'
-        ? Math.max(1, was)
-        : kind === 'question'
-          ? ok
-            ? Math.max(2, was)
-            : was
-          : !due
-            ? was
-            : ok
-              ? Math.min(4, (old ? 2 : was) + 1)
-              : 2;
-    await this.store.event({ type: 'answer', id, kind, ok, level });
+    const level = c.nextLevel(was, kind, ok, due, old);
+    await this.store.event({ type: 'answer', id, kind, ok, level, ...(from ? { from, when: now.toISOString() } : {}) });
+    if (!from) this.phoneSoon();
     if (kind === 'question' && !ok) return { level: was, due: this.dueAt(u) };
-    const r = c.setLevel(this.state, u, level as c.Level, kind === 'read' ? 'self' : 'check', now);
+    const r = c.setLevel(this.state, u, level, kind === 'read' ? 'self' : 'check', now);
     if (level < 2) delete r.due;
-    else if (level !== was || due || !r.due)
-      r.due = level === 2 ? c.tomorrow(now) : new Date(+now + (level === 3 ? 7 : 45) * 864e5).toISOString();
+    else if (level !== was || due || !r.due) r.due = c.nextDue(level, now);
     await this.store.save(this.state);
     return { level, due: r.due };
   }
@@ -918,10 +956,115 @@ export class Engine {
   async stop() {
     this.closed = true;
     clearTimeout(this.quiet);
+    clearTimeout(this.phoneTimer);
     this.watcher?.close();
     this.timers.forEach(clearInterval);
     await this.busy;
     await this.catching;
+    await this.phoning;
+  }
+
+  private phoneTimer?: NodeJS.Timeout;
+  private phoning: Promise<void> = Promise.resolve();
+  async setPhone(on: boolean) {
+    await this.store.writeCache('phone.json', { ...(await this.store.readCache('phone.json')), on });
+    this.sync.phone = { on, at: '', error: '' };
+    this.notify('status');
+    await this.syncPhone();
+  }
+  /** ענית במחשב? הטלפון יידע בעוד חצי דקה, ולא אחרי כל לחיצה */
+  private phoneSoon() {
+    if (!this.sync.phone.on || this.closed) return;
+    clearTimeout(this.phoneTimer);
+    this.phoneTimer = setTimeout(() => void this.syncPhone(), 30_000);
+  }
+  syncPhone(): Promise<void> {
+    return (this.phoning = this.phoning.then(() => this.phoneRound()));
+  }
+  /** קודם קולטים תשובות מהטלפון, ורק אז כותבים לו מצב חדש. אחרת המצב היה מוחק לו תשובה שעוד לא נספרה */
+  private async phoneRound() {
+    const lib = this.library;
+    if (!this.sync.phone.on || !lib || lib.state === 'none' || this.closed) return;
+    try {
+      const memo = (await this.store.readCache('phone.json')) ?? {},
+        seen: string[] = Array.isArray(memo.seen) ? memo.seen : [],
+        { tip, text } = await lib.phoneRead();
+      let took = 0;
+      for (const x of parseAnswers(text)) {
+        if (seen.includes(x.e)) continue;
+        const u = this.project.graph.units.get(x.id);
+        /* הקוד השתנה מאז שהטלפון ראה אותו? התשובה הייתה על משהו אחר, ולא נספרת */
+        if (u?.measured && x.b === mark(u)) {
+          await this.answer(x.id, x.kind, x.ok, new Date(Math.min(+new Date(x.t), Date.now())), 'phone');
+          took++;
+        }
+        seen.push(x.e);
+        await this.store.writeCache('phone.json', { ...memo, on: true, seen });
+      }
+      const keep = seen.slice(-400),
+        body = { ...(await this.brain()), seen: keep },
+        hash = sha(JSON.stringify(body));
+      if (hash !== memo.hash || !tip) await lib.phoneWrite(tip, text, JSON.stringify({ ...body, at: new Date().toISOString() }));
+      if (!this.sync.phone.on) return;
+      await this.store.writeCache('phone.json', { on: true, seen: keep, hash });
+      this.sync.phone = { on: true, at: new Date().toISOString(), error: '' };
+      if (took && !this.closed) this.notify('code');
+    } catch (e) {
+      this.sync.phone = { ...this.sync.phone, error: 'הסנכרון נכשל. ננסה שוב בעוד 5 דקות' };
+      this.log(`טלפון: ${(e as Error).message}`);
+    }
+    if (!this.closed) this.notify('status');
+  }
+  /** כל מה שהטלפון צריך: המוח, ההסברים והמסלולים. הקוד עצמו לא נשלח, רק השורות המוסברות וקטע קצר לחידון */
+  private async brain() {
+    const s = await this.snapshot(),
+      layout = s.layout as Record<string, number[]>,
+      tours = (await this.library!.tours()) as { q: string; p?: string[] }[];
+    const parts = await Promise.all(
+      s.nodes.map(async (n: any) => {
+        const pos = layout[n.id]?.map((v) => +v.toFixed(3)),
+          base = {
+            id: n.id,
+            a: n.a,
+            w: n.w,
+            v: n.v,
+            ...(n.due ? { due: n.due } : {}),
+            /* רמה מהשיטה הישנה, בלי תאריך. בלי הסימן הזה הטלפון היה נותן רמה גבוהה מדי */
+            ...(this.state.nodes[n.id]?.level >= 2 && !this.state.nodes[n.id].due ? { old: 1 } : {}),
+            ...(n.t ? { table: 1 } : {}),
+            ...(pos ? { p: pos } : {}),
+          },
+          x = n.x;
+        if (!x || x.old) return base;
+        const code = String(n.k).split('\n');
+        return {
+          ...base,
+          b: mark(this.project.graph.units.get(n.id)!),
+          x: {
+            ...{ t: x.t, idea: x.idea, ex: x.ex, why: x.why, whyKnown: x.whyKnown, alt: x.alt },
+            ...{ q: x.q, o: x.o, a: x.a, because: x.because },
+            lines: Object.entries(x.lines ?? {})
+              .map(([i, t]) => [code[+i]?.trim() ?? '', t])
+              .filter(([k]) => k),
+            r: shortReview(await this.review(n.id).catch(() => null)),
+          },
+        };
+      }),
+    );
+    return {
+      v: 1,
+      project: s.name,
+      code: { repo: await this.github(), head: this.head },
+      lib: await this.library!.head(),
+      areas: s.areas.map((a: any) => ({ name: a.name, color: a.color, text: a.text })),
+      parts,
+      edges: s.edges.map((e: any) => [e[0], e[1]]),
+      routes: s.tours.map((t) => ({ q: t.q, s: t.s, p: tours.find((y) => y.q === t.q)?.p ?? [] })),
+    };
+  }
+  private async github() {
+    const url = (await git(this.root, 'remote', 'get-url', 'origin').catch(() => '')).trim();
+    return /github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(url)?.[1] ?? '';
   }
 
   /** git fetch לא נוגע בקבצים של המשתמש. רק ככה יודעים שסוכן בענן דחף קוד */
@@ -954,6 +1097,7 @@ export class Engine {
         if (!this.closed) this.notify('code');
       }
     }
+    await this.syncPhone();
     return was !== `${this.sync.remote}${this.sync.behind}${this.sync.library}`;
   }
   /** רק התקדמות ישרה. אם יש שינויים מקומיים שמתנגשים, git עוצר ושום דבר לא נדרס */

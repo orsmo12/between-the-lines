@@ -1781,6 +1781,19 @@ function status() {
     s.library === 'ok' ? '' : 'לחבר',
     connectLib,
   );
+  const ph = s.phone;
+  if (ph && s.library !== 'none')
+    row(
+      'הטלפון',
+      !ph.on
+        ? 'כבוי. כשמדליקים, ההתקדמות שלך נשמרת גם בריפו הפרטי'
+        : ph.error ||
+            (ph.at
+              ? `מסונכרן. נבדק ב-${new Date(ph.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`
+              : 'מסתנכרן...'),
+      ph.on ? 'לכבות' : 'להדליק',
+      () => B.phone(!ph.on),
+    );
   if (p.link === 'ok')
     row(
       'Claude Code',

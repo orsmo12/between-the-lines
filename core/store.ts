@@ -120,14 +120,6 @@ export class Store {
 }
 export const localDay = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-/** "מחר" מתחיל ב-04:00, כדי שלילה מאוחר לא ייחשב יום חדש */
-export const tomorrow = (now = new Date()) => {
-  const d = new Date(now);
-  if (d.getHours() >= 4) d.setDate(d.getDate() + 1);
-  d.setHours(4, 0, 0, 0);
-  return d.toISOString();
-};
-
 export const changed = (r: NodeRecord, u: Unit) => r.body !== u.body || r.sig !== u.sig;
 
 export function setLevel(s: LearnState, u: Unit, level: Level, via: NodeRecord['via'], now = new Date()): NodeRecord {

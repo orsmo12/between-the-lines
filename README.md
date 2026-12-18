@@ -16,6 +16,7 @@
 - **Debt, with interest.** See how much was built this week, how much of it you understood, and what costs the most to leave open: important code that keeps changing. You can also choose not to learn something.
 - **Live sync.** When the code changes, the cells you understood dim, and the new code moves to the front of the queue.
 - **Explanations from the source.** The agent that writes the code also writes why, into a separate private repository. Each one is tied to the exact git version of the function it describes.
+- **On your phone too.** A small web app with guided routes, questions and *find the bug*. It syncs through a separate branch of your private repository, works offline, and tells you when something is not up to date. Off until you turn it on.
 - **Growth replay.** Watch the project grow, commit by commit, from its git history.
 
 ## How it works
@@ -25,6 +26,7 @@
 | `core/` | Parses Python, JavaScript and TypeScript with tree-sitter, builds the connection graph, weighs each part, tracks understanding. No UI or Electron dependency |
 | `desktop/engine.ts` | Watches files, reads git history, checks GitHub, decides what to learn next |
 | `desktop/ui/` | The 3D brain: three.js, custom shaders, one state texture for all cells |
+| `phone/` | The phone app: plain web page, no framework. Same level rules as the desktop (`core/level.ts`) |
 | `test/` | Runs on Windows and Linux, including live file changes and pushes to a real git remote |
 
 A few decisions worth reading:

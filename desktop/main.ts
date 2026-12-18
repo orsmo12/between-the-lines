@@ -150,6 +150,7 @@ on('question', (id: string, attempt: number) => need().question(String(id), Math
 on('auto', (v: boolean) => need().setAuto(v === true));
 on('relink', () => need().checkClaude());
 on('library', () => need().connectLibrary());
+on('phone', (v: boolean) => need().setPhone(v === true));
 on('connect', () => connect());
 on('layout', (l: unknown) => need().saveLayout(l));
 on('pull', async () => {

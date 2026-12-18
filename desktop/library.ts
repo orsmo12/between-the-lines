@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** הסבר כפי ש-Claude הבונה כתב אותו. השורות מזוהות לפי הקוד עצמו, כי מספרי שורות זזים */
@@ -48,11 +49,16 @@ export class Library {
   ) {
     if (existsSync(join(dir, '.git'))) this.state = 'ok';
   }
-  private git(quiet: boolean, cwd: string | undefined, ...args: string[]) {
-    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(quiet ? { GCM_INTERACTIVE: 'never' } : {}) };
+  private git(quiet: boolean, cwd: string | undefined, ...rest: (string | Record<string, string>)[]) {
+    const args = rest.filter((x): x is string => typeof x === 'string'),
+      more = rest.find((x): x is Record<string, string> => typeof x === 'object');
+    const env = { ...process.env, ...more, GIT_TERMINAL_PROMPT: '0', ...(quiet ? { GCM_INTERACTIVE: 'never' } : {}) };
     return new Promise<string>((ok, no) =>
-      execFile('git', args, { cwd, env, windowsHide: true, timeout: quiet ? 60_000 : 300_000 }, (e, out, err) =>
-        e ? no(new Error(String(err || e.message).trim())) : ok(out.trim()),
+      execFile(
+        'git',
+        args,
+        { cwd, env, windowsHide: true, maxBuffer: 64 << 20, timeout: quiet ? 60_000 : 300_000 },
+        (e, out, err) => (e ? no(new Error(String(err || e.message).trim())) : ok(out.trim())),
       ),
     );
   }
@@ -75,6 +81,53 @@ export class Library {
       throw e;
     }
     return (await head()) !== was;
+  }
+  head = () => this.git(true, this.dir, 'rev-parse', 'HEAD').catch(() => '');
+  /* הטלפון והמחשב נפגשים בענף נפרד, phone. main נשאר רק להסברים, ומי שכותב שם לא מתנגש איתם */
+  private file = (n: string) => `${this.project}/${n}`;
+  async phoneRead(): Promise<{ tip: string; text: string }> {
+    const has = await this.git(true, this.dir, 'ls-remote', '--heads', 'origin', 'phone');
+    if (!has) return { tip: '', text: '' };
+    await this.git(true, this.dir, 'fetch', '--quiet', 'origin', '+refs/heads/phone:refs/remotes/origin/phone');
+    const tip = await this.git(true, this.dir, 'rev-parse', 'refs/remotes/origin/phone'),
+      text = await this.git(true, this.dir, 'show', `${tip}:${this.file('answers.jsonl')}`).catch(() => '');
+    return { tip, text };
+  }
+  /** commit אחד בלי היסטוריה, שמחליף את הקודם. אם הטלפון כתב בינתיים, git מסרב ומנסים שוב בסיבוב הבא */
+  async phoneWrite(tip: string, answers: string, brain: string) {
+    const tmp = await mkdtemp(join(tmpdir(), 'btl-')),
+      env = { GIT_INDEX_FILE: join(tmp, 'index') };
+    try {
+      if (tip) await this.git(true, this.dir, 'read-tree', tip, env);
+      for (const [n, body] of [
+        ['brain.json', brain],
+        ['answers.jsonl', answers && answers + '\n'],
+      ]) {
+        const f = join(tmp, n);
+        await writeFile(f, body);
+        const blob = await this.git(true, this.dir, 'hash-object', '-w', '--no-filters', f);
+        await this.git(true, this.dir, 'update-index', '--add', '--cacheinfo', `100644,${blob},${this.file(n)}`, env);
+      }
+      const tree = await this.git(true, this.dir, 'write-tree', env),
+        [name, mail] = (await this.git(true, this.dir, 'log', '-1', '--format=%an%n%ae')).split('\n'),
+        made = await this.git(true, this.dir, 'commit-tree', tree, '-m', 'Phone sync', {
+          GIT_AUTHOR_NAME: name,
+          GIT_AUTHOR_EMAIL: mail,
+          GIT_COMMITTER_NAME: name,
+          GIT_COMMITTER_EMAIL: mail,
+        });
+      await this.git(
+        true,
+        this.dir,
+        'push',
+        '--quiet',
+        `--force-with-lease=refs/heads/phone:${tip}`,
+        'origin',
+        `${made}:refs/heads/phone`,
+      );
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
   }
   async read(log: (m: string) => void): Promise<SourceFile[]> {
     const root = join(this.dir, this.project, 'parts'),

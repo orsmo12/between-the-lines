@@ -437,11 +437,13 @@ function light() {
               ).filter((i) => i >= 0),
             )
           : ids && new Set(ids),
+    /* תחום או קובץ פתוח נצבע כמו במעבר עכבר. בלי זה תחום שעוד לא התחלת היה נשאר חשוך גם כשבחרת בו */
+    shown = focus !== null || (at.a !== null && at.n === null && at.tour === null && !at.hits),
     near = at.n !== null && at.tour === null ? new Set([...N[at.n].up, ...N[at.n].down]) : null;
   N.forEach((x, i) => {
     const on = !set || set.has(i);
-    goal[i * 4] = x.t ? 0.5 : focus !== null && on ? Math.max(0.75, x.v / 4) : at.news && on ? Math.max(0.5, x.v / 4) : x.v / 4;
-    goal[i * 4 + 1] = on ? 1 : focus !== null ? 0 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
+    goal[i * 4] = x.t ? 0.5 : shown && on ? Math.max(0.75, x.v / 4) : at.news && on ? Math.max(0.5, x.v / 4) : x.v / 4;
+    goal[i * 4 + 1] = on ? 1 : shown ? 0 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
     /* 0.89: הקו אל החלק שנבחר בעץ נדלק, בלי להדליק את שאר הקווים שלו */
     goal[i * 4 + 3] = near ? (i === at.n ? 1 : near.has(i) ? (tab === 'links' && x.id === link ? 0.89 : 0.4) : 0) : 0;
   });
@@ -896,7 +898,7 @@ function decPanel(close) {
     return;
   }
   const parts = decHits().map((i) => N[i]);
-  side.innerHTML = `<header>${close}<h1>${esc(d.title)}</h1>${d.done ? '<p class="soft">כבר הבנת את ההחלטה הזו</p>' : ''}</header><div id="body"><p class="lead">${esc(d.answer)}</p><h2>${d.why_known ? 'הסיבה' : 'הסיבה, לפי ההיסטוריה'}</h2><p>${esc(d.why)}</p><div class="ex"><h2>המחיר</h2><p>${esc(d.price)}</p></div><h2>מה היה אפשר אחרת</h2><p>${esc(d.alternative)}</p>${parts.length ? `<h2>איפה רואים את זה בקוד</h2><ul class="in tree">${parts.map((x) => `<li><div class="row" style="--c:${A[x.a].color}"><button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}<small>${x.t ? 'טבלה בענן' : esc(x.x?.t ?? sub(x))}</small></span></button></div></li>`).join('')}</ul>` : ''}<h2>איפה זה כתוב</h2>${d.sources.map((s) => `<blockquote><p dir="auto">${esc(s.quote)}</p><cite>${s.file ? ltr(s.file) : ''}${s.commit ? ` commit ${ltr(s.commit)}` : ''}</cite></blockquote>`).join('')}</div>${live && !d.done ? (slipped.has(d.id) ? '<footer><p class="soft">השאלה תחזור בפעם הבאה שתפתח את התוכנה.</p></footer>' : '<footer><button class="go" data-dq>לבדוק שהבנתי</button></footer>') : ''}`;
+  side.innerHTML = `<header>${close}<h1>${esc(d.title)}</h1>${d.done ? '<p class="soft">כבר הבנת את ההחלטה הזו</p>' : ''}</header><div id="body"><p class="lead">${esc(d.answer)}</p><h2>${d.why_known ? 'הסיבה' : 'הסיבה, לפי ההיסטוריה'}</h2><p>${esc(d.why)}</p><div class="ex"><h2>המחיר</h2><p>${esc(d.price)}</p></div><h2>מה היה אפשר אחרת</h2><p>${esc(d.alternative)}</p>${parts.length ? `<h2>איפה רואים את זה בקוד</h2><ul class="in tree">${parts.map((x) => `<li><div class="row" style="--c:${A[x.a].color}"><button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}<small>${x.t ? 'טבלה בענן' : esc(x.x?.t ?? sub(x))}</small></span></button></div></li>`).join('')}</ul>` : ''}<h2>איפה זה כתוב</h2>${d.sources.map((s) => `<blockquote><p dir="auto">${esc(s.quote)}</p><cite>${s.note ? 'יומן ההחלטות' : s.file ? ltr(s.file) : ''}${s.commit ? ` commit ${ltr(s.commit)}` : ''}</cite></blockquote>`).join('')}</div>${live && !d.done ? (slipped.has(d.id) ? '<footer><p class="soft">השאלה תחזור בפעם הבאה שתפתח את התוכנה.</p></footer>' : '<footer><button class="go" data-dq>לבדוק שהבנתי</button></footer>') : ''}`;
 }
 async function decide(d, b) {
   const ok = +b.dataset.o === d.a;
@@ -1599,7 +1601,9 @@ function frame(ms) {
   offy += (oy - offy) * e;
   cam.setViewOffset(innerWidth, innerHeight, off, offy, innerWidth, innerHeight);
   for (let i = 0; i < S.length; i++) if (i % 4 !== 2) S[i] += (goal[i] - S[i]) * (calm ? 1 : 1 - Math.exp(-dt * 5));
-  U.dim.value += ((focus === null ? 1 : 0.22) - U.dim.value) * (calm ? 1 : 1 - Math.exp(-dt * 7));
+  U.dim.value +=
+    ((focus === null && (at.a === null || at.n !== null || at.tour !== null) ? 1 : 0.22) - U.dim.value) *
+    (calm ? 1 : 1 - Math.exp(-dt * 7));
   for (let i = 0; i < n; i++) S[i * 4 + 2] = 0;
   /* במסך הבית החלקים שמחכים לך נושמים, כדי שגם מוח כבוי יזמין להתחיל */
   if (live && !calm && at.a === null && at.tour === null && !at.news && !at.dec && D.next?.ids.length && (hint += dt) > 1.1) {

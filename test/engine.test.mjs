@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -55,10 +56,9 @@ async function setup() {
     b,
     e,
     pings: () => pings,
-    done: () => {
-      e.stop();
-      // Windows לא מוחק תיקייה ש-git עוד מסיים לקרוא. git שנתקע באמת עדיין ייכשל כאן
-      rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    done: async () => {
+      await e.stop();
+      await rm(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }
@@ -85,7 +85,7 @@ test('כל קו במסך מצביע על שורה אמיתית, והאפליקצ
     ]);
     assert.ok(!g(s.a, 'status', '--porcelain').includes('between'), 'הנתונים מוסתרים מ-git');
   } finally {
-    s.done();
+    await s.done();
   }
 });
 test('שינוי בקובץ מגיע לבד, ומחליש רק את מה שהשתנה', async () => {
@@ -113,7 +113,7 @@ test('שינוי בקובץ מגיע לבד, ומחליש רק את מה שהש�
       'חזרה לקוד הישן מחזירה את הרמה',
     );
   } finally {
-    s.done();
+    await s.done();
   }
 });
 test('קוד שנדחף מהענן מתגלה, ונכנס רק כשמבקשים', async () => {
@@ -133,7 +133,7 @@ test('קוד שנדחף מהענן מתגלה, ונכנס רק כשמבקשים'
     assert.equal(s.e.sync.behind, 0);
     assert.equal(x.days.length, 2);
   } finally {
-    s.done();
+    await s.done();
   }
 });
 test('אם יש התנגשות, המשיכה נעצרת ושום קובץ לא נדרס', async () => {
@@ -147,7 +147,7 @@ test('אם יש התנגשות, המשיכה נעצרת ושום קובץ לא �
     await assert.rejects(() => s.e.pull(), /מתנגשים/);
     assert.match(readFileSync(join(s.a, 'one.py'), 'utf8'), /\* 5 \+/);
   } finally {
-    s.done();
+    await s.done();
   }
 });
 /** claude מדומה: עונה על auth status, ומחזיר הסבר לכל part שנשלח אליו */
@@ -195,7 +195,7 @@ test('הסבר: נבדק, נשמר, ולא נשלח פעמיים. מפתח API �
     assert.equal(f.calls()[0].key, null);
   } finally {
     f.off();
-    s.done();
+    await s.done();
   }
 });
 test('הסבר לא תקין לא נשמר, ו-claude לא מחובר נותן הודעה ברורה', async () => {
@@ -206,7 +206,7 @@ test('הסבר לא תקין לא נשמר, ו-claude לא מחובר נותן �
     assert.ok(!(await s.e.snapshot()).nodes.find((n) => n.id === A).x);
   } finally {
     f.off();
-    s.done();
+    await s.done();
   }
   const t = await setup(),
     h = fakeClaude(t.top, 'out');
@@ -215,7 +215,7 @@ test('הסבר לא תקין לא נשמר, ו-claude לא מחובר נותן �
     assert.equal(h.calls().length, 0);
   } finally {
     h.off();
-    t.done();
+    await t.done();
   }
 });
 test('הכנה מראש: כבויה עד שמדליקים, מאחדת חלקים מאותו קובץ, ומה שנבנה עכשיו ראשון בתור', async () => {
@@ -245,7 +245,7 @@ test('הכנה מראש: כבויה עד שמדליקים, מאחדת חלקים
     assert.equal(x.q, undefined, 'בלי שאלה שאולי כבר לא נכונה');
   } finally {
     f.off();
-    s.done();
+    await s.done();
   }
 });
 test('התקציב היומי נעצר בלי לקרוא ל-claude', async () => {
@@ -257,7 +257,7 @@ test('התקציב היומי נעצר בלי לקרוא ל-claude', async () =>
     assert.equal(f.calls().length, 0);
   } finally {
     f.off();
-    s.done();
+    await s.done();
   }
 });
 
@@ -323,10 +323,10 @@ test('הסברים מהריפו הפרטי: מתחברים, נקשרים לגר�
     const x = (await fresh.snapshot()).nodes.find((n) => n.id === A).x;
     assert.equal(x.old, true, 'הפונקציה עצמה השתנתה, ולכן ההסבר מסומן כישן');
     assert.equal(x.q, undefined);
-    e.stop();
-    fresh.stop();
+    await e.stop();
+    await fresh.stop();
   } finally {
-    s.done();
+    await s.done();
   }
 });
 test('משיכה אוטומטית רק בעותק של התוכנה, ורק כשאין בו שינויים', async () => {
@@ -352,9 +352,9 @@ test('משיכה אוטומטית רק בעותק של התוכנה, ורק כש
     await e.checkRemote();
     assert.equal(e.sync.behind, 0);
     assert.ok((await e.snapshot()).nodes.some((n) => n.n === 'delta'));
-    e.stop();
+    await e.stop();
   } finally {
-    s.done();
+    await s.done();
   }
 });
 
@@ -379,7 +379,7 @@ test('הבנה נבנית לאורך זמן: שאלה היום, באג מחר, �
     assert.deepEqual(s.e.next().review, [A]);
     assert.equal(s.e.next().ids[0], A, 'חזרה קודמת לחומר חדש');
   } finally {
-    s.done();
+    await s.done();
   }
 });
 test('מצא את הבאג: טעות אחת, לא בהערה ולא במחרוזת, והקוד נשאר תקין', async () => {
@@ -398,7 +398,7 @@ test('מצא את הבאג: טעות אחת, לא בהערה ולא במחרוז
       real = readFileSync(join(s.a, 'one.py'), 'utf8').split('\n');
     assert.equal(bug.code.filter((l, i) => l !== real[i]).length, 1);
   } finally {
-    s.done();
+    await s.done();
   }
 });
 test('חוב: מה שנבנה השבוע, מה שהבנת, ומה שוויתרת עליו', async () => {
@@ -419,6 +419,6 @@ test('חוב: מה שנבנה השבוע, מה שהבנת, ומה שוויתרת
     await s.e.waive(b, false);
     assert.ok(s.e.debt().top.some((x) => x.id === b));
   } finally {
-    s.done();
+    await s.done();
   }
 });

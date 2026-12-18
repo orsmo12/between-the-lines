@@ -853,11 +853,14 @@ export class Engine {
     void far();
     this.timers.push(setInterval(far, 300_000));
   }
-  stop() {
+  /** עוצר מיד. מה שמוחזר מסתיים כשגם git סיים, ורק אז Windows מרשה למחוק או להזיז את התיקייה */
+  async stop() {
     this.closed = true;
     clearTimeout(this.quiet);
     this.watcher?.close();
     this.timers.forEach(clearInterval);
+    await this.busy;
+    await this.catching;
   }
 
   /** git fetch לא נוגע בקבצים של המשתמש. רק ככה יודעים שסוכן בענן דחף קוד */

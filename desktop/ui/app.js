@@ -887,7 +887,12 @@ function decPanel(close) {
   const d = decOf(at.dec);
   if (!d) {
     const n = D.decisions.filter((x) => x.done).length;
-    side.innerHTML = `<header>${close}<h1>למה זה בנוי ככה?</h1><p class="soft">ההחלטות הגדולות בפרויקט, ומה שילמנו על כל אחת. ${n ? `הבנת ${n} מתוך ${D.decisions.length}.` : ''}</p></header><div id="body"><ul class="ls">${D.decisions.map((x) => `<li><button data-d="${esc(x.id)}"><span>${esc(x.title)}${x.why_known ? '' : '<small>שוחזר מההיסטוריה של הפרויקט</small>'}</span><em>${x.done ? 'הבנת' : ''}</em></button></li>`).join('')}</ul></div>`;
+    const ways = T.flatMap((t, i) => (t.now ? [] : [[t, i]])),
+      rows = D.decisions.map(
+        (x) =>
+          `<li><button data-d="${esc(x.id)}"><span>${esc(x.title)}${x.why_known ? '' : '<small>שוחזר מההיסטוריה של הפרויקט</small>'}</span><em>${x.done ? 'הבנת' : ''}</em></button></li>`,
+      );
+    side.innerHTML = `<header>${close}<h1>איך זה עובד?</h1></header><div id="body">${ways.length ? `<h2>מסלולים בתוך הקוד</h2><p class="soft">כל מסלול עונה על שאלה אחת, תחנה אחרי תחנה.</p><ul class="ls">${ways.map(([t, i]) => `<li><button data-way="${i}"><span>${esc(t.q)}<small>${t.s.length} תחנות</small></span></button></li>`).join('')}</ul>` : ''}${rows.length ? `<h2>למה זה בנוי ככה</h2><p class="soft">ההחלטות הגדולות, ומה שילמנו על כל אחת.${n ? ` הבנת ${n} מתוך ${rows.length}.` : ''}</p><ul class="ls">${rows.join('')}</ul>` : ''}</div>`;
     return;
   }
   const parts = decHits().map((i) => N[i]);
@@ -1016,6 +1021,7 @@ side.onclick = (e) => {
     const i = N.findIndex((y) => y.id === b.dataset.n);
     return i >= 0 && go({ n: i });
   }
+  if ('way' in b.dataset) return startTour(+b.dataset.way);
   if ('d' in b.dataset) return go({ dec: b.dataset.d || true });
   if (at.dec && 'dq' in b.dataset) {
     const d = decOf(at.dec);
@@ -1676,7 +1682,7 @@ function learnBtn() {
 }
 function status() {
   learnBtn();
-  $('#why2').hidden = !D.decisions?.length;
+  $('#why2').hidden = !D.decisions?.length && !D.tours?.length;
   if (!live) return;
   const s = D.sync,
     p = D.prep,

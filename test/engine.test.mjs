@@ -48,13 +48,35 @@ test('אם יש התנגשות, המשיכה נעצרת ושום קובץ לא �
     writeFileSync(join(s.a, 'one.py'), body('alpha', 5)); await assert.rejects(() => s.e.pull(), /מתנגשים/); assert.match(readFileSync(join(s.a, 'one.py'), 'utf8'), /\* 5 \+/);
   } finally { s.done(); }
 });
-test('הסבר של Claude נבדק: שורה שלא קיימת נזרקת, והתשובה הנכונה במקומה', async () => {
-  const s = await setup(), fake = join(s.top, 'bin'), old = process.env.PATH; try {
-    mkdirSync(fake); const out = { title: 'סידור', idea: 'א', why: 'ב', why_known: false, alternative: 'ג', lines: [{ line: 3, text: 'עובר על הכול' }, { line: 900, text: 'המצאה' }], question: { text: 'מה יקרה?', answer: 'נכון', wrong: ['לא', 'אולי'], because: 'ככה' } };
-    writeFileSync(join(fake, 'r.json'), JSON.stringify({ structured_output: out, total_cost_usd: 0 }));
-    if (process.platform === 'win32') writeFileSync(join(fake, 'claude.cmd'), `@type "${join(fake, 'r.json')}"\r\n`); else writeFileSync(join(fake, 'claude'), `#!/bin/sh\ncat >/dev/null\ncat "${join(fake, 'r.json')}"\n`, { mode: 0o755 });
-    process.env.PATH = fake + (process.platform === 'win32' ? ';' : ':') + old;
-    const l = await s.e.lesson(A, true); assert.deepEqual(l.lines, { 2: 'עובר על הכול' }); assert.equal(l.o[l.a], 'נכון'); assert.equal((await s.e.snapshot()).nodes.find(n => n.id === A).x.t, 'סידור');
-    process.env.PATH = old; assert.equal((await s.e.lesson(A, true)).t, 'סידור', 'נשמר, בלי קריאה נוספת');
-  } finally { process.env.PATH = old; s.done(); }
+/** claude מדומה: עונה על auth status, ומחזיר הסבר לכל part שנשלח אליו */
+function fakeClaude(top, mode = '') {
+  const bin = join(top, 'bin'), js = join(bin, 'f.cjs'); mkdirSync(bin);
+  writeFileSync(js, `const fs=require('fs');if(process.argv[2]==='auth')process.exit(${mode === 'out' ? 1 : 0});let t='';process.stdin.on('data',d=>t+=d).on('end',()=>{fs.appendFileSync(${JSON.stringify(join(top, 'calls'))},JSON.stringify({key:process.env.ANTHROPIC_API_KEY??null,ids:[...t.matchAll(/^id: (.+)$/gm)].map(m=>m[1])})+'\\n');
+   const items=[...t.matchAll(/^id: (.+)$/gm)].map((m,i)=>({id:m[1],title:'כותרת '+m[1].split('::').pop(),idea:'א',why:'ב',why_known:false,alternative:'ג',lines:[{line:+/\\n(\\d+)\\| /.exec(t.slice(m.index))[1]+1,text:'שורה'},{line:9000,text:'המצאה'}],question:{text:'מה?',answer:'נכון',wrong:${mode === 'bad' ? "['נכון','נכון']" : "['לא','אולי']"},because:'ככה'}}));
+   console.log(JSON.stringify({structured_output:{items},total_cost_usd:0}))})`);
+  if (process.platform === 'win32') writeFileSync(join(bin, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`); else writeFileSync(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 });
+  const old = process.env.PATH; process.env.PATH = bin + (process.platform === 'win32' ? ';' : ':') + old; process.env.ANTHROPIC_API_KEY = 'sk-must-not-leak';
+  return { calls: () => { try { return readFileSync(join(top, 'calls'), 'utf8').trim().split('\n').map(l => JSON.parse(l)); } catch { return []; } }, off: () => { process.env.PATH = old; delete process.env.ANTHROPIC_API_KEY; } };
+}
+test('הסבר: נבדק, נשמר, ולא נשלח פעמיים. מפתח API לא מגיע ל-claude', async () => {
+  const s = await setup(), f = fakeClaude(s.top); try {
+    const l = await s.e.lesson(A); assert.equal(Object.keys(l.lines).length, 1, 'שורה שלא קיימת נזרקה'); assert.equal(l.o[l.a], 'נכון');
+    await s.e.lesson(A); assert.equal(f.calls().length, 1); assert.equal(f.calls()[0].key, null);
+  } finally { f.off(); s.done(); }
+});
+test('הסבר לא תקין לא נשמר, ו-claude לא מחובר נותן הודעה ברורה', async () => {
+  const s = await setup(), f = fakeClaude(s.top, 'bad'); try { await assert.rejects(() => s.e.lesson(A), /לא עבר/); assert.ok(!(await s.e.snapshot()).nodes.find(n => n.id === A).x); } finally { f.off(); s.done(); }
+  const t = await setup(), h = fakeClaude(t.top, 'out'); try { await assert.rejects(() => t.e.lesson(A), /לא מחובר/); assert.equal(h.calls().length, 0); } finally { h.off(); t.done(); }
+});
+test('הכנה מראש: כבויה עד שמדליקים, מאחדת חלקים מאותו קובץ, ומה שנבנה עכשיו ראשון בתור', async () => {
+  const s = await setup(), f = fakeClaude(s.top); try {
+    await s.e.checkClaude(); await wait(300); assert.equal(f.calls().length, 0, 'לא משתמשים במנוי בלי שהדלקת');
+    await s.e.setAuto(true); assert.ok(await until(async () => s.e.next().waiting === 0)); const sizes = f.calls().map(x => x.ids.length); assert.ok(Math.max(...sizes) > 1, 'כמה חלקים בבקשה אחת');
+    const p = join(s.a, 'one.py'); writeFileSync(p, readFileSync(p, 'utf8') + '\n' + body('gamma')); await s.e.refresh(); assert.ok(s.e.sync.last.ids.includes('one.py::function::gamma'));
+    assert.equal(s.e.next().waiting, 1, 'החלק החדש עוד בלי הסבר'); await s.e.lesson('one.py::function::gamma'); const n = s.e.next(); assert.equal(n.q, 'מה נבנה עכשיו'); assert.deepEqual(n.ids, ['one.py::function::gamma']);
+    writeFileSync(p, readFileSync(p, 'utf8').replace('* 1 +', '* 3 +')); await s.e.refresh(); const x = (await s.e.snapshot()).nodes.find(y => y.id === A).x; assert.equal(x.old, true, 'הסבר ישן נשאר לקריאה'); assert.equal(x.q, undefined, 'בלי שאלה שאולי כבר לא נכונה');
+  } finally { f.off(); s.done(); }
+});
+test('התקציב היומי נעצר בלי לקרוא ל-claude', async () => {
+  const s = await setup(), f = fakeClaude(s.top); try { for (let i = 0; i < 20; i++) await s.e.store.event({ type: 'call' }); await assert.rejects(() => s.e.lesson(A), /20/); assert.equal(f.calls().length, 0); } finally { f.off(); s.done(); }
 });

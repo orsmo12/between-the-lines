@@ -4,7 +4,7 @@ import { existsSync, watch, type FSWatcher } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import * as c from '../core/index';
-import { askClaude } from './claude';
+import { askClaude, claudeLink, type Link } from './claude';
 import { checkLesson, LESSON_V, lessonRequest, type Lesson } from './lesson';
 
 const quiet = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' });
@@ -14,6 +14,9 @@ const isFile = (u: c.Unit) => u.kind === 'file' || u.kind === 'opaque';
 const EMPTY: Growth = { head: '', key: '', days: [], birth: {}, last: {} };
 const PALETTE = ['#ff6f61', '#39d0ff', '#ffcf3f', '#6fe38f', '#ff67c8', '#6d9bff', '#ffa24a', '#b79bff'];
 
+/** כמה הסברים מוכנים מחכים לך, וכמה נכנסים לבקשה אחת */
+const AHEAD = 12, BATCH = 4;
+export interface Prep { link: Link; auto: boolean; busy: string[]; done: number; calls: number; limit: number; error: string }
 export interface Sync { at: string; last: { when: string; ids: string[]; names: string[] } | null; branch: string; remote: 'none' | 'ok' | 'error'; behind: number; watching: boolean; reading: boolean }
 interface Growth { head: string; key: string; days: string[]; birth: Record<string, number>; last: Record<string, [string, number]> }
 
@@ -26,7 +29,7 @@ export class Engine {
   private scanner: c.Scanner; private growth?: Growth; private config!: c.Config; private watcher?: FSWatcher; private timers: NodeJS.Timeout[] = [];
   private busy: Promise<unknown> = Promise.resolve(); private head = ''; private bodies = new Map<string, string>(); private closed = false;
   sync: Sync = { at: '', last: null, branch: '', remote: 'none', behind: 0, watching: false, reading: false };
-  constructor(readonly root: string, backupDir: string, private notify: (what: 'code' | 'status') => void = () => {}, private log: (m: string) => void = () => {}) { this.store = new c.Store(root, backupDir); this.scanner = new c.Scanner(root); }
+  constructor(readonly root: string, backupDir: string, private notify: (what: 'code' | 'status' | 'lessons') => void = () => {}, private log: (m: string) => void = () => {}) { this.store = new c.Store(root, backupDir); this.scanner = new c.Scanner(root); }
 
   static async check(root: string) {
     // התיקייה שהמשתמש בחר, גם אם Windows רשם עליה בעלים אחר. תקף רק לתהליך הזה
@@ -37,7 +40,7 @@ export class Engine {
     await this.store.init(JSON.stringify(preset, null, 2) + '\n');
     const raw = JSON.parse(await this.store.readConfig() ?? '{}');
     if (findjob) { raw.areas ??= c.FINDJOB_CONFIG.areas; raw.tables ??= c.FINDJOB_CONFIG.tables; } // הגדרות מגרסה קודמת
-    this.config = c.parseConfig(JSON.stringify(raw)); this.state = await this.store.load();
+    this.config = c.parseConfig(JSON.stringify(raw)); this.state = await this.store.load(); await this.loadLessons(); this.prep.auto = !!(await this.store.readCache('prep.json'))?.auto; this.prep.limit = this.config.dailyCalls;
     await this.refresh(true);
   }
 
@@ -51,7 +54,9 @@ export class Engine {
     const us = c.unitsOf(this.project), diff = us.filter(u => this.bodies.get(u.id) !== u.body + u.sig), gone = this.bodies.size - (us.length - us.filter(u => !this.bodies.has(u.id)).length);
     this.bodies = new Map(us.map(u => [u.id, u.body + u.sig])); this.sync.at = new Date().toISOString();
     if (first) return true;
-    if (diff.length || gone > 0) this.sync.last = { when: this.sync.at, ids: diff.map(u => u.id), names: diff.slice(0, 4).map(u => u.qname || basename(u.file)) };
+    if (diff.length || gone > 0) { // באותה בנייה (הפסקה של עד 20 דקות) השינויים מצטברים לרשימה אחת
+      this.calm(); const l = this.sync.last, live = new Set(us.map(u => u.id)), ids = [...new Set([...diff.map(u => u.id), ...(l && Date.now() - +new Date(l.when) < 20 * 60_000 ? l.ids : [])])].filter(i => live.has(i));
+      this.sync.last = { when: this.sync.at, ids, names: ids.slice(0, 4).map(i => { const u = this.project.graph.units.get(i)!; return u.qname || basename(u.file); }) }; }
     return diff.length > 0 || gone > 0 || newHead;
   }
 
@@ -104,7 +109,6 @@ export class Engine {
   }
 
   async snapshot() {
-    const have = new Set(await readdir(join(this.store.dir, 'cache')).catch(() => [] as string[]));
     const p = this.project, us = c.unitsOf(p), { list, of } = this.areas(), g = this.growth!, now = g.days.length, ix = new Map(us.map((u, i) => [u.id, i])), areaOf = new Map(p.files.map(f => [f.path, of(f.path)])), src = new Map<string, string[]>();
     for (const f of p.files) src.set(f.path, (await readFile(join(this.root, f.path), 'utf8').catch(() => '')).split(/\r?\n/));
     const nodes: any[] = us.map(u => {
@@ -112,7 +116,7 @@ export class Engine {
       return { id: u.id, n: isFile(u) ? '' : u.qname, f: u.file, a: areaOf.get(u.file), w: +(p.weights.get(u.id) ?? 0).toFixed(4), b: g.birth[u.id] ?? now, m: l && l[0] === u.body ? l[1] : now, d: u.doc.split('\n').slice(0, 2).join(' ').slice(0, 230), l: u.start.row + 1,
         k: isFile(u) ? '' : t.slice(0, 60).map(x => x.slice(0, 200)).join('\n'), more: isFile(u) ? 0 : Math.max(0, t.length - 60), v: this.level(u), ch: !!r && r.level > 0 && c.changed(r, u) };
     });
-    for (const [i, u] of us.entries()) if (have.has(this.lessonKey(u))) nodes[i].x = this.forScreen(u, await this.store.readCache(this.lessonKey(u)));
+    us.forEach((u, i) => { const x = this.forScreen(u); if (x) nodes[i].x = x; });
     // פונקציה קטנה נלמדת עם הקובץ שלה, ולכן גם הקשרים שלה שייכים אליו
     const home = (id: string) => ix.get(id) ?? ix.get(`${p.graph.units.get(id)!.file}::file`), seen = new Map<string, number>(), edges: any[] = [];
     const add = (a: number | undefined, b: number | undefined, via: string, f: string, row: number) => { if (a === undefined || b === undefined || a === b) return; const k = `${a},${b}`; if (seen.has(k)) return; seen.set(k, 1); edges.push([a, b, via, `${f}:${row + 1}`]); };
@@ -124,7 +128,7 @@ export class Engine {
       for (const e of l) e.via === 'write' ? add(home(e.from), i, 'write', p.graph.units.get(e.from)!.file, e.row) : add(i, home(e.from), 'read', p.graph.units.get(e.from)!.file, e.row);
     }
     const from = new Date(Date.now() - 7 * 864e5), wk = c.localDay(from), week = g.days.findIndex(d => d >= wk);
-    return { name: basename(this.root), areas: list, nodes, edges, days: g.days.length ? g.days : [c.localDay()], week: week < 0 ? now : week, tours: await this.tours(nodes), sync: this.sync, layout: await this.store.readCache('layout.json') ?? {} };
+    return { name: basename(this.root), areas: list, nodes, edges, days: g.days.length ? g.days : [c.localDay()], week: week < 0 ? now : week, tours: await this.tours(nodes), sync: this.sync, prep: this.prep, next: this.next(), layout: await this.store.readCache('layout.json') ?? {} };
   }
   /** מסלולים שמורים לפי מזהים. מסלול שאחת התחנות שלו נמחקה מהקוד לא מוצג */
   private async tours(nodes: { id: string }[]) {
@@ -142,19 +146,75 @@ export class Engine {
   question(id: string, attempt = 0): c.Question | null { const u = this.unit(id); return new c.Quizzer(this.project.graph, this.history, this.project.files.map(f => f.path)).pair(u, attempt)[0] ?? null; }
 
   private lessonKey = (u: c.Unit) => `lesson-${sha(`${LESSON_V}|${u.id}|${u.sig}|${u.body}`).slice(0, 20)}.json`;
-  /** במסך השורות נספרות מתחילת הפונקציה */
-  private forScreen = (u: c.Unit, l: Lesson) => ({ t: l.title, idea: l.idea, why: l.why, whyKnown: l.whyKnown, alt: l.alt, q: l.q, o: l.o, a: l.a, because: l.because, lines: Object.fromEntries(Object.entries(l.lines).map(([k, t]) => [+k - u.start.row - 1, t])) });
-  async lesson(id: string, ask: boolean) {
-    const u = this.unit(id), name = this.lessonKey(u), hit = await this.store.readCache(name); if (hit?.v === LESSON_V) return this.forScreen(u, hit); if (!ask) return null;
-    if (await this.store.callsToday() >= this.config.dailyCalls) throw new Error(`הגעת ל-${this.config.dailyCalls} הסברים היום. אפשר להמשיך מחר.`);
-    const source = await readFile(join(this.root, u.file), 'utf8'), why = await c.whyOf(this.root, u.file, u.start.row, u.end.row, this.history), q = lessonRequest(u, this.project, source, why);
-    await this.store.event({ type: 'call', for: 'lesson', id });
-    const r = await askClaude(q.prompt, q.schema, { model: this.config.model }); await this.store.event({ type: 'reply', id, ms: r.ms, cost: r.cost });
-    const l = checkLesson(r.data, u, this.project, source, parseInt(sha(u.id + u.body).slice(0, 6), 16)); await this.store.writeCache(name, l); return this.forScreen(u, l);
+  private lessons = new Map<string, Lesson>(); private latest = new Map<string, Lesson>();
+  private keep(name: string, l: Lesson) { this.lessons.set(name, l); const o = this.latest.get(l.id); if (l.id && (!o || o.at <= l.at)) this.latest.set(l.id, l); }
+  private async loadLessons() { const dir = join(this.store.dir, 'cache'); for (const f of await readdir(dir).catch(() => [] as string[])) if (f.startsWith('lesson-')) { const l = await this.store.readCache(f); if (l?.v === LESSON_V) this.keep(f, l); } }
+  private ready = (u: c.Unit) => this.lessons.has(this.lessonKey(u));
+  /** הקוד השתנה מאז שההסבר נכתב? ההסבר הישן נשאר לקריאה, בלי השורות ובלי השאלה */
+  private forScreen(u: c.Unit) {
+    const now = this.lessons.get(this.lessonKey(u)), l = now ?? this.latest.get(u.id); if (!l) return;
+    return { t: l.title, idea: l.idea, why: l.why, whyKnown: l.whyKnown, alt: l.alt, ...(now ? { q: l.q, o: l.o, a: l.a, because: l.because, lines: Object.fromEntries(Object.entries(l.lines).map(([k, t]) => [+k - u.start.row - 1, t])) } : { old: true, lines: {} }) };
+  }
+
+  ready4screen() { return Object.fromEntries(c.unitsOf(this.project).map(u => [u.id, this.forScreen(u)]).filter(x => x[1])); }
+  prep: Prep = { link: 'missing', auto: false, busy: [], done: 0, calls: 0, limit: 20, error: '' };
+  private working: Promise<unknown> = Promise.resolve();
+  async checkClaude() { const was = this.prep.link; this.prep.link = await claudeLink(); this.prep.calls = await this.store.callsToday(); this.prep.limit = this.config.dailyCalls; if (was !== this.prep.link && !this.closed) { this.notify('status'); if (this.prep.link === 'ok') this.ahead(); } return this.prep.link; }
+
+  /** בקשה אחת לכמה חלקים מאותו קובץ. כל הסבר נבדק לבד, ומה שלא תקין לא נשמר */
+  private explain(us: c.Unit[]): Promise<string[]> {
+    const run = async () => {
+      us = us.filter(u => !this.ready(u) && this.project.graph.units.get(u.id)?.body === u.body); if (!us.length || this.closed) return [];
+      if ((this.prep.calls = await this.store.callsToday()) >= this.config.dailyCalls) throw new Error(`הגעת ל-${this.config.dailyCalls} הבקשות של היום. ממשיכים מחר.`);
+      this.prep.busy = us.map(u => u.id); this.prep.error = ''; this.notify('status');
+      try {
+        const jobs = []; for (const u of us) jobs.push({ u, source: await readFile(join(this.root, u.file), 'utf8'), commits: await c.whyOf(this.root, u.file, u.start.row, u.end.row, this.history) });
+        const p = this.project, q = lessonRequest(jobs, p); await this.store.event({ type: 'call', for: 'lesson', ids: us.map(u => u.id) }); this.prep.calls++;
+        const r = await askClaude(q.prompt, q.schema, { model: this.config.model, maxUsd: .2 + .15 * us.length, timeoutMs: 120_000 + 45_000 * us.length }); await this.store.event({ type: 'reply', ms: r.ms, cost: r.cost });
+        const items = new Map(((r.data as any)?.items ?? []).map((x: any) => [x?.id, x])), bad: string[] = [];
+        for (const { u, source } of jobs) try { await this.save(u, checkLesson(items.get(u.id), u, p, source, parseInt(sha(u.id + u.body).slice(0, 6), 16))); } catch (e) { bad.push(u.id); this.log(`${u.id}: ${(e as Error).message}`); }
+        if (bad.length < us.length) this.prep.done += us.length - bad.length; return bad;
+      } finally { this.prep.busy = []; if (!this.closed) this.notify('lessons'); }
+    };
+    const r = this.working.then(run, run); this.working = r.catch(() => {}); return r;
+  }
+  async save(u: c.Unit, l: Lesson) { const k = this.lessonKey(u); await this.store.writeCache(k, l); this.keep(k, l); }
+  async lesson(id: string) {
+    const u = this.unit(id); if (!this.ready(u)) {
+      if (this.prep.link !== 'ok' && await this.checkClaude() !== 'ok') throw new Error(this.prep.link === 'missing' ? 'Claude Code לא מותקן במחשב. אפשר לחבר אותו מלמטה.' : 'Claude Code לא מחובר לחשבון. אפשר לחבר אותו מלמטה.');
+      if ((await this.explain([u])).length) throw new Error('ההסבר לא עבר את הבדיקה. אפשר לנסות שוב.');
+    } return this.forScreen(u);
+  }
+
+  /** מה ללמוד עכשיו: קודם מה שנבנה או השתנה, ואחר כך החלקים החשובים ביותר שעוד לא הבנת */
+  private order(): c.Unit[] {
+    const g = this.growth!, now = g.days.length, from = c.localDay(new Date(Date.now() - 2 * 864e5)), week = g.days.findIndex(d => d >= from), since = week < 0 ? now : week;
+    const changed = (u: c.Unit) => { const l = g.last[u.id]; return !l || l[0] !== u.body ? now : l[1]; }, fn = (u: c.Unit) => !isFile(u);
+    const q = c.queue(this.project, this.state, this.history, 3).filter(fn), w = (u: c.Unit) => (this.project.weights.get(u.id) ?? 0) * (1 + Math.log2(1 + (this.project.graph.usedBy.get(u.id)?.size ?? 0)));
+    const fresh = q.filter(u => changed(u) >= since).sort((a, b) => changed(b) - changed(a) || w(b) - w(a)), rest = q.filter(u => changed(u) < since).sort((a, b) => w(b) - w(a));
+    return [...fresh, ...rest];
+  }
+  next() {
+    const all = this.order(), fresh = new Set(this.sync.last?.ids ?? []), ready = all.filter(u => this.ready(u)), news = ready.filter(u => fresh.has(u.id));
+    const pick = (news.length ? news : ready).slice(0, 5); return { q: news.length ? 'מה נבנה עכשיו' : 'מה ללמוד עכשיו', ids: pick.map(u => u.id), waiting: all.length - ready.length };
+  }
+  async setAuto(on: boolean) { this.prep.auto = on; await this.store.writeCache('prep.json', { auto: on }); this.notify('status'); if (on) this.ahead(); }
+
+  /** מכינים רק קצת מראש. הסבר לקוד שעוד ישתנה, או שלא תגיע אליו השבוע, הוא מכסה מבוזבזת */
+  private ahead() {
+    if (!this.prep.auto || this.prep.link !== 'ok' || this.closed || this.prep.busy.length) return;
+    const all = this.order(), have = all.filter(u => this.ready(u)).length, touched = new Set(this.sync.last?.ids ?? []), todo = all.filter(u => !this.ready(u)), hot = todo.filter(u => touched.has(u.id));
+    const first = hot[0] ?? (have < AHEAD ? todo[0] : undefined); if (!first || this.prep.calls >= this.config.dailyCalls) return;
+    const pool = hot.length ? hot : todo.slice(0, 40), batch: c.Unit[] = []; let size = 0;
+    for (const u of [first, ...pool.filter(x => x.file === first.file && x !== first)]) { if (batch.length === BATCH || (batch.length && size + u.tokens > 2600)) break; batch.push(u); size += u.tokens; }
+    void this.explain(batch).then(bad => { if (bad.length === batch.length) throw new Error('ההסברים לא עברו את הבדיקה.'); this.ahead(); }).catch(e => { this.prep.error = e.message; this.log(`הכנה: ${e.message}`); if (!this.closed) this.notify('status'); });
   }
 
   /** מאזין לקבצים. כל שינוי מחכה לרגע שקט, ואז נסרק רק מה שהשתנה */
+  /** בזמן בנייה הקוד משתנה שוב ושוב. מחכים לדקה וחצי של שקט לפני שמבקשים הסבר */
+  private quiet?: NodeJS.Timeout; private calm() { clearTimeout(this.quiet); this.quiet = setTimeout(() => this.ahead(), 90_000); }
   start() {
+    void this.checkClaude().then(() => this.ahead());
     let t: NodeJS.Timeout | undefined; const soon = (ms: number) => { clearTimeout(t); t = setTimeout(() => this.refresh().then(ch => { if (ch && !this.closed) this.notify('code'); }, e => this.log(`סריקה נכשלה: ${e.message}`)), ms); };
     try {
       this.watcher = watch(this.root, { recursive: true }, (_, f) => { const p = String(f ?? '').replaceAll('\\', '/'); if (/(^|\/)(node_modules|\.between-the-lines|\.next|dist|__pycache__|\.venv)(\/|$)/.test(p)) return; if (p.startsWith('.git/') && !/^\.git\/(HEAD|refs\/heads\/.*|packed-refs)$/.test(p)) return; soon(400); });
@@ -163,7 +223,7 @@ export class Engine {
     this.timers.push(setInterval(() => soon(0), 60_000)); // רשת ביטחון, אם מערכת ההפעלה פספסה אירוע
     const far = () => this.checkRemote().then(ch => { if (ch && !this.closed) this.notify('status'); }); void far(); this.timers.push(setInterval(far, 300_000));
   }
-  stop() { this.closed = true; this.watcher?.close(); this.timers.forEach(clearInterval); }
+  stop() { this.closed = true; clearTimeout(this.quiet); this.watcher?.close(); this.timers.forEach(clearInterval); }
 
   /** git fetch לא נוגע בקבצים של המשתמש. רק ככה יודעים שסוכן בענן דחף קוד */
   async checkRemote(): Promise<boolean> {
@@ -176,3 +236,4 @@ export class Engine {
   async pull() { try { await git(this.root, 'merge', '--ff-only', '@{u}'); } catch { throw new Error('יש אצלך שינויים שמתנגשים עם מה שב-GitHub. צריך למשוך את העדכונים ידנית.'); } this.sync.behind = 0; await this.refresh(); }
 }
 export { initParsers } from '../core/parse';
+export { checkLesson } from './lesson';

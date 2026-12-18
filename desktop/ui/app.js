@@ -124,7 +124,7 @@ function view(ids, tight) {
   fly = { t: 0, p0: cam.position.clone(), c0: ctl.target.clone(), c1: c, p1: c.clone().addScaledVector(dir, r * 3.15 / Math.max(.42, free) * (slim && !side.hidden ? 1.7 : 1)) }; if (calm) fly.t = 1;
 }
 const side = $('#side');
-function go(next, keep) { Object.assign(at, { a: null, f: null, n: null, hits: null, news: false }, keep ? {} : { tour: null }, next); if (at.n !== null) { at.f = N[at.n].f || null; at.a = N[at.n].a; } else if (at.f) at.a = N.find(x => x.f === at.f).a; ctl.autoRotate = !calm && at.a === null && at.tour === null; quiz = null; panel(); crumbs(); drawTour(); light(); frameIt(); labels(); $('#new').setAttribute('aria-pressed', at.news); }
+function go(next, keep) { Object.assign(at, { a: null, f: null, n: null, hits: null, news: false }, keep ? {} : { tour: null }, next); if (at.n !== null) { at.f = N[at.n].f || null; at.a = N[at.n].a; } else if (at.f) at.a = N.find(x => x.f === at.f).a; ctl.autoRotate = !calm && at.a === null && at.tour === null; quiz = null; panel(); crumbs(); drawTour(); light(); frameIt(); labels(); learnBtn(); $('#new').setAttribute('aria-pressed', at.news); }
 const frameIt = () => at.tour !== null && !at.deep ? view([...new Set([...T[at.tour].s, ...via])]) : view(idsOf(), at.n !== null);
 function crumbs() {
   const p = $('#path'); p.replaceChildren(); if (at.a === null) return; const add = (t, f) => { if (p.children.length) p.append('/'); const b = document.createElement(f ? 'button' : 'span'); b.textContent = t; if (f) b.onclick = f; p.append(b); };
@@ -136,7 +136,7 @@ const LV = ['עוד לא הכרת', 'ראית', 'מבין מה זה עושה', '
 function panel() {
   const open = at.a !== null && !(at.tour !== null && !at.deep); side.hidden = !open; document.body.classList.toggle('open', open); if (!open) return;
   side.style.setProperty('--hue', A[at.a].color); side.scrollTop = 0; const close = '<button id="x" aria-label="חזרה רמה אחת">×</button>';
-  const rows = xs => `<ul class="ls">${xs.map(x => `<li><button data-n="${x.i}"><span>${nm(x)}</span><em>${x.t ? 'טבלה' : x.ch ? 'השתנה' : LV[x.v]}</em></button></li>`).join('')}</ul>`;
+  const rows = xs => `<ul class="ls">${xs.map(x => `<li><button data-n="${esc(x.id)}"><span>${nm(x)}</span><em>${x.t ? 'טבלה' : x.ch ? 'השתנה' : LV[x.v]}</em></button></li>`).join('')}</ul>`;
   if (at.n === null) {
     const xs = at.f ? N.filter(x => x.f === at.f) : A[at.a].ids.map(i => N[i]), s = score(xs);
     const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${pct(s)}% דולק אצלך</p>`;
@@ -145,15 +145,15 @@ function panel() {
   } else {
     const x = N[at.n], k = x.x, L = x.k ? x.k.split('\n') : [];
     const src = L.length ? `<div class="src" role="group" aria-label="הקוד">${L.map((t, i) => { const e = k?.lines[i], b = `<u>${x.l + i}</u><span>${esc(t) || ' '}</span>`; return e ? `<button data-l="${i}">${b}</button>` : `<div>${b}</div>`; }).join('')}${x.more ? `<div><u></u><span class="soft">+${x.more}</span></div>` : ''}</div>` : '';
-    const rel = (i, out) => { const [v, w] = x.ev.get(i); return `<li><button data-n="${i}"><span>${nm(N[i])}<small>${esc(VIA[v]?.[out ? 0 : 1] ?? VIA.call[out ? 0 : 1])} <bdi dir="ltr">${esc(base(w))}</bdi></small></span><em>${N[i].t ? '' : LV[N[i].v]}</em></button></li>`; };
+    const rel = (i, out) => { const [v, w] = x.ev.get(i); return `<li><button data-n="${esc(N[i].id)}"><span>${nm(N[i])}<small>${esc(VIA[v]?.[out ? 0 : 1] ?? VIA.call[out ? 0 : 1])} <bdi dir="ltr">${esc(base(w))}</bdi></small></span><em>${N[i].t ? '' : LV[N[i].v]}</em></button></li>`; };
     const sec = (h, xs, out) => xs.length ? `<h2>${h}</h2><ul class="ls">${xs.sort((a, b) => N[b].w - N[a].w).slice(0, 12).map(i => rel(i, out)).join('')}</ul>${xs.length > 12 ? `<p class="soft">ועוד ${xs.length - 12}</p>` : ''}` : '';
     const links = sec(x.t ? 'מי קורא מכאן' : 'נעזר ב', [...x.down], 1) + sec(x.t ? 'מי כותב לכאן' : 'משתמשים בו', [...x.up].filter(i => !x.down.includes(i)), 0);
     if (x.t) return side.innerHTML = `${close}<h1>${nm(x)}</h1><p>כאן נשמר מידע בענן. חלקים שלא קוראים זה לזה ישירות נפגשים דרך הטבלה הזו.</p>${links}`;
-    const ask = live ? `<button class="go" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">משתמש במנוי Claude שמחובר במחשב שלך.</p>` : '<p class="soft">ההסבר המלא ייכתב כשתיכנס לכאן בפעם הראשונה. באב־הטיפוס הוא קיים רק בחלקים של שני המסלולים.</p>';
+    const ask = live ? `<button class="go" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">${D.prep?.busy.includes(x.id) ? 'Claude כותב את ההסבר עכשיו.' : 'משתמש במנוי Claude שלך.'}</p>` : '<p class="soft">ההסבר המלא ייכתב כשתיכנס לכאן בפעם הראשונה. באב־הטיפוס הוא קיים רק בחלקים של שני המסלולים.</p>';
     side.innerHTML = `${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[0, 1, 2, 3].map(i => `<i class="${i < x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${LV[x.v]}${x.ch ? '. הקוד השתנה מאז שהבנת אותו, אז התא נחלש.' : ''}</p>
-     ${k ? `<h2>הרעיון</h2><p>${esc(k.idea)}</p><h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>` : `<h2>מה כתוב בקוד</h2><p>${esc(sub(x) || 'אין כאן הערה.')}</p>${ask}`}
+     ${k ? `<h2>הרעיון</h2><p>${esc(k.idea)}</p>${k.old ? `<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>${ask}` : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>` : `<h2>מה כתוב בקוד</h2><p>${esc(sub(x) || 'אין כאן הערה.')}</p>${ask}`}
      ${src ? `<h2>הקוד</h2>${src}${k && Object.keys(k.lines).length ? '<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>' : ''}` : ''}${live ? '<button class="txt" data-edit>לפתוח בעורך</button>' : ''}
-     ${k?.src ? `<p class="soft">מבוסס על: ${esc(k.src)}</p>` : ''}<div id="quiz">${k ? x.v < 3 ? '<button class="go" data-q>להדליק את התא</button>' : '' : x.v < 2 ? `${live ? '<button class="go alt" data-free>שאלה מהירה מהקוד</button>' : ''}<button class="go alt" data-self>הבנתי את זה</button>` : ''}</div>
+     ${k?.src ? `<p class="soft">מבוסס על: ${esc(k.src)}</p>` : ''}<div id="quiz">${k && !k.old ? x.v < 3 ? '<button class="go" data-q>להדליק את התא</button>' : '' : x.v < 2 ? `${live ? '<button class="go alt" data-free>שאלה מהירה מהקוד</button>' : ''}<button class="go alt" data-self>הבנתי את זה</button>` : ''}</div>
      ${links}`;
   }
 }
@@ -167,7 +167,7 @@ async function askLesson(x) {
 side.onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const x = N[at.n];
   if (b.id === 'x') return at.tour !== null ? (at.deep = false, go({ n: at.n }, true)) : at.n !== null ? go(at.f ? { f: at.f } : { a: at.a }) : at.f ? go({ a: at.a }) : go({});
-  if (b.dataset.n) return go({ n: +b.dataset.n }); if (b.dataset.f) return go({ f: b.dataset.f });
+  if (b.dataset.n) { const i = N.findIndex(y => y.id === b.dataset.n); return i >= 0 && go({ n: i }); } if (b.dataset.f) return go({ f: b.dataset.f });
   if (b.dataset.l) { side.querySelectorAll('.src .on').forEach(y => y.classList.remove('on')); b.classList.add('on'); $('#why').textContent = x.x.lines[b.dataset.l]; $('#why').className = ''; return; }
   if ('q' in b.dataset) return showQ(x, x.x, 3);
   if ('ask' in b.dataset) return askLesson(x);
@@ -187,14 +187,17 @@ const mk = (t, f, alt) => { const b = document.createElement('button'); b.classN
 function route(a, b) { const from = new Map([[a, -1]]), todo = [a]; while (todo.length && !from.has(b)) { const i = todo.shift(); for (const k of [...N[i].down, ...N[i].up]) if (!from.has(k)) { from.set(k, i); todo.push(k); } } if (!from.has(b)) return null; const out = []; for (let i = b; i >= 0; i = from.get(i)) out.unshift(i); return out; }
 let via = [];
 function startTour(k) {
-  at.tour = k; at.stop = 0; at.deep = false; if (path3) scene.remove(path3); path3 = new THREE.Group(); via = []; const s = T[k].s, r = T[k].r ?? s, legs = []; r.slice(1).forEach((b, i) => { const w = route(r[i], b); w?.slice(1).forEach((y, z) => legs.push([w[z], y])); if (w) via.push(...w); });
+  at.tour = k; at.stop = 0; at.deep = false; trace(); go({ n: T[k].s[0] }, true);
+}
+function trace() {
+  const k = at.tour; if (path3) scene.remove(path3); path3 = new THREE.Group(); via = []; const s = T[k].s, r = T[k].r ?? s, legs = []; r.slice(1).forEach((b, i) => { const w = route(r[i], b); w?.slice(1).forEach((y, z) => legs.push([w[z], y])); if (w) via.push(...w); });
   const m = u => new THREE.ShaderMaterial({ uniforms: { ...U, at: { value: u }, all: { value: legs.length } }, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float time,at,all;varying float u;void main(){float g=(at+u)/all,s=0.;for(int i=0;i<3;i++){float d=(g-fract(time*.05+float(i)/3.))*all;s+=exp(-d*d*22.);}gl_FragColor=vec4(vec3(.85,.9,1.)*(.2+s*1.7),1.);}' });
-  legs.forEach(([a, b], i) => { const real = N[a].down.includes(b), q = real ? arc(pos[a], pos[b]) : arc(pos[b], pos[a]); const c = real ? q : new THREE.QuadraticBezierCurve3(q.v2, q.v1, q.v0); path3.add(new THREE.Mesh(new THREE.TubeGeometry(c, 40, .0016, 6), m(i))); }); scene.add(path3); go({ n: s[0] }, true);
+  legs.forEach(([a, b], i) => { const real = N[a].down.includes(b), q = real ? arc(pos[a], pos[b]) : arc(pos[b], pos[a]); const c = real ? q : new THREE.QuadraticBezierCurve3(q.v2, q.v1, q.v0); path3.add(new THREE.Mesh(new THREE.TubeGeometry(c, 40, .0016, 6), m(i))); }); scene.add(path3);
 }
 function step(d) { const s = T[at.tour].s; at.stop += d; if (at.stop >= s.length) { scene.remove(path3); path3 = null; return go({}); } go({ n: s[at.stop] }, true); }
 function drawTour() {
   const b = $('#tour'); if (at.n !== null) b.style.setProperty('--hue', A[N[at.n].a].color); if (at.tour === null && path3) { scene.remove(path3); path3 = null; } b.hidden = at.tour === null || at.deep; $('#time').hidden = !b.hidden || innerWidth < 860 && !side.hidden; if (b.hidden) return; const s = T[at.tour].s, x = N[s[at.stop]], last = at.stop === s.length - 1;
-  b.innerHTML = `<p class="soft">${esc(T[at.tour].q)} תחנה ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${esc(x.x?.idea ?? sub(x))}</p>`;
+  b.innerHTML = `<p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} תחנה ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${esc(x.x?.idea ?? sub(x))}</p>`;
   b.append(mk(last ? 'לסיים' : 'לתחנה הבאה', () => step(1)), mk('להיכנס לעומק', () => { at.deep = true; go({ n: s[at.stop] }, true); }, true)); if (at.stop) b.append(mk('אחורה', () => step(-1), true));
 }
 
@@ -259,21 +262,31 @@ function frame(ms) {
 }
 /* סנכרון חי: הקוד השתנה בדיסק. תאים שכבר קיימים נשארים במקום, ומה שהשתנה מהבהב */
 const he2 = s => new Date(s).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+let linking = false, note = '';
+async function connect() { linking = true; note = 'נפתח חלון של Windows. אשר שם את ההתקנה, והתחבר בדפדפן לחשבון Claude שלך.'; const r = await B.connect().catch(e => ({ manual: msg(e) })); if (r.manual) note = r.manual; status(); }
+async function relink() { note = 'בודק...'; status(); const l = await B.relink(); linking = l !== 'ok'; note = l === 'ok' ? 'Claude מחובר. אפשר להפעיל הסברים אוטומטיים.' : l === 'out' ? 'מותקן, אבל עוד לא מחובר לחשבון.' : 'עוד לא מותקן.'; D.prep.link = l; status(); setTimeout(() => { note = ''; status(); }, 12000); }
+function learnBtn() { const b = $('#learn'), x = D.next; b.hidden = !live || !x?.ids.length || at.a !== null || at.tour !== null; if (b.hidden) return; const c = x.ids.length; b.textContent = `${x.q} (${c === 1 ? 'חלק אחד' : `${c} חלקים`})`; b.onclick = () => { const s = D.next.ids.map(id => N.findIndex(y => y.id === id)).filter(i => i >= 0); if (!s.length) return; T = [...T.filter(t => !t.now), { q: D.next.q, s, r: [], now: true }]; startTour(T.length - 1); }; }
 function status() {
-  if (!live) return; const s = D.sync, b = $('#sync'); b.replaceChildren(); const add = (t, f) => { const x = document.createElement(f ? 'button' : 'span'); x.textContent = t; if (f) x.onclick = f; b.append(x); return x; };
+  learnBtn(); if (!live) return; const s = D.sync, b = $('#sync'); b.replaceChildren(); const add = (t, f) => { const x = document.createElement(f ? 'button' : 'span'); x.textContent = t; if (f) x.onclick = f; b.append(x); return x; };
   add(`${D.name}${s.branch && s.branch !== 'HEAD' ? `, ענף ${s.branch}` : ''}`, async () => { const d = await B.pick().catch(() => null); if (d) location.reload(); }).title = 'להחליף פרויקט';
   add(s.last ? `השתנה ב-${he2(s.last.when)}: ${s.last.names.join(', ') || 'קוד נמחק'}${s.last.ids.length > 4 ? ` ועוד ${s.last.ids.length - 4}` : ''}` : s.reading ? 'קורא את ההיסטוריה מ-git...' : s.watching ? 'מסונכרן, מחכה לשינויים' : 'הסנכרון החי לא פעיל', s.last?.ids.length ? () => { const i = N.findIndex(x => x.id === s.last.ids[0]); if (i >= 0) go({ n: i }); } : null);
+  const p = D.prep; if (p) {
+    if (p.link !== 'ok') add(linking ? 'סיימתי, לבדוק שוב' : 'לחבר את Claude', linking ? relink : connect);
+    else { const t = add(p.auto ? 'הסברים אוטומטיים: פעיל' : 'הסברים אוטומטיים: כבוי', () => B.auto(!p.auto)); t.setAttribute('aria-pressed', p.auto); t.title = `נוצלו ${p.calls} מתוך ${p.limit} בקשות היום`; }
+    if (p.busy.length) add(`Claude מסביר ${p.busy.length === 1 ? 'חלק אחד' : `${p.busy.length} חלקים`}...`); else if (p.error) add(p.error); if (note) add(note);
+  }
   if (s.behind) { const e = add(`ב-GitHub יש ${s.behind === 1 ? 'עדכון אחד' : `${s.behind} עדכונים`}. למשוך`, async () => { e.disabled = true; e.textContent = 'מושך...'; try { await B.pull(); } catch (x) { e.textContent = msg(x); } }); } else if (s.remote === 'error') add('אין כרגע חיבור ל-GitHub');
 }
 function update(next) {
-  const id = at.n !== null ? N[at.n].id : null, f = at.f, a = at.a, news = at.news, was = new Map(N.map((x, i) => [x.id, [pos[i].toArray(), S[i * 4], S[i * 4 + 1], x.x]])), end = now >= days.length, y = side.scrollTop;
-  const fresh = next.sync.last?.when !== D.sync.last?.when ? next.sync.last?.ids ?? [] : []; data(next); place(Object.fromEntries([...was].map(([k, v]) => [k, v[0]]))); regions(); build(); flash = []; T.length || (at.tour = null);
+  const tour = at.tour !== null ? { ...T[at.tour], s: T[at.tour].s.map(i => N[i].id), r: T[at.tour].r?.map(i => N[i].id) } : null, stop = at.stop, deep = at.deep, sig = x => x && JSON.stringify([x.k, x.x, x.v, x.ch, x.l]), before = at.n !== null ? sig(N[at.n]) : '', id = at.n !== null ? N[at.n].id : null, f = at.f, a = at.a, news = at.news, was = new Map(N.map((x, i) => [x.id, [pos[i].toArray(), S[i * 4], S[i * 4 + 1], x.x]])), end = now >= days.length, y = side.scrollTop;
+  const fresh = next.sync.last?.when !== D.sync.last?.when ? next.sync.last?.ids ?? [] : []; data(next); place(Object.fromEntries([...was].map(([k, v]) => [k, v[0]]))); regions(); build(); flash = [];
   N.forEach((x, i) => { const o = was.get(x.id); if (o) { S[i * 4] = o[1]; S[i * 4 + 1] = o[2]; } }); t.max = days.length; if (end) setDay(days.length);
   const i = id ? N.findIndex(x => x.id === id) : -1; Object.assign(at, { n: null, f: null, a: null, hits: null, tour: null, news: false }); sug.hidden = true;
   if (i >= 0) Object.assign(at, { n: i, f: N[i].f || null, a: N[i].a }); else if (f && N.some(x => x.f === f)) Object.assign(at, { f, a: N.find(x => x.f === f).a }); else if (a !== null && !f && id === null && A[a]) at.a = a; at.news = news && at.a === null;
-  panel(); side.scrollTop = y; crumbs(); drawTour(); light(); labels(); status(); fresh.forEach((k, j) => { const i = N.findIndex(x => x.id === k); if (i >= 0) flash.push({ i, t: -Math.min(1, j * .04), k: 1.4 }); });
+  if (tour) { const ix = k => N.findIndex(x => x.id === k), s = tour.s.map(ix), r = tour.r?.map(ix); if (i >= 0 && s.every(k => k >= 0)) { T = [...T.filter(t => t.q !== tour.q), { ...tour, s, r: r?.every(k => k >= 0) ? r : [] }]; at.tour = T.length - 1; at.stop = stop; at.deep = deep; trace(); } else if (path3) { scene.remove(path3); path3 = null; } }
+  if (i < 0 || sig(N[i]) !== before) { panel(); side.scrollTop = y; } crumbs(); drawTour(); light(); labels(); status(); fresh.forEach((k, j) => { const i = N.findIndex(x => x.id === k); if (i >= 0) flash.push({ i, t: -Math.min(1, j * .04), k: 1.4 }); });
 }
-if (live) { document.body.classList.add('live'); B.onUpdate(update); B.onStatus(s => { D.sync = s; status(); }); status(); }
+if (live) { document.body.classList.add('live'); B.onUpdate(update); B.onStatus(s => { const { lessons, ...r } = s; Object.assign(D, r); status(); if (lessons) { let open = false; N.forEach(x => { const l = lessons[x.id]; if (l && JSON.stringify(l) !== JSON.stringify(x.x)) { x.x = l; open ||= x.i === at.n; } }); if (open && !side.querySelector('[data-o]')) panel(); if (at.n !== null || at.f) labels(); } }); status(); }
 cam.position.set(4.6, 1.4, 3); size(); setDay(days.length); go({}); S.set(goal); $('#load').remove();
 $('#new').addEventListener('click', () => setDay(now)); renderer.setAnimationLoop(frame);
 window.brain = { update, go, startTour, step, at, learn, setDay, get N() { return N; }, get E() { return E; }, get D() { return D; }, pos: i => pos[i], proj: i => proj(pos[i]) };

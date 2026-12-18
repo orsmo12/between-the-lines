@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
 import { initParsers } from '../core/index';
 import { Engine } from './engine';
 
@@ -12,7 +14,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'btl', privileges: { standard: t
 
 // בגרסה הארוזה git מגיע עם התוכנה. אם יש git במחשב, הוא קודם
 const home = dirname(process.execPath), ownGit = join(home, 'git', 'cmd');
-if (existsSync(ownGit)) { const k = Object.keys(process.env).find(x => x.toUpperCase() === 'PATH') ?? 'PATH'; process.env[k] = `${process.env[k] ?? ''}${delimiter}${ownGit}`; }
+const pathKey = Object.keys(process.env).find(x => x.toUpperCase() === 'PATH') ?? 'PATH';
+process.env[pathKey] = [process.env[pathKey], join(homedir(), '.local', 'bin'), existsSync(ownGit) && ownGit].filter(Boolean).join(delimiter);
 const bundled = () => { try { const d = join(home, 'projects'), p = readdirSync(d).find(x => existsSync(join(d, x, '.git'))); return p && join(d, p); } catch { return undefined; } };
 
 let win: BrowserWindow | undefined, engine: Engine | undefined;
@@ -23,9 +26,17 @@ const send = async () => { const e = engine; if (!e) return; const s = await e.s
 
 async function open(root: string) {
   const top = await Engine.check(root), backup = join(app.getPath('userData'), 'backup', createHash('sha1').update(top).digest('hex').slice(0, 12));
-  const e = new Engine(top, backup, what => what === 'status' ? win?.webContents.send('status', e.sync) : void send().catch(x => log(String(x))), log); await e.open();
+  const e = new Engine(top, backup, what => what === 'status' ? win?.webContents.send('status', { sync: e.sync, prep: e.prep, next: e.next() }) : what === 'lessons' ? win?.webContents.send('status', { sync: e.sync, prep: e.prep, next: e.next(), lessons: e.ready4screen() }) : void send().catch(x => log(String(x))), log); await e.open();
   engine?.stop(); engine = e; e.start(); writeFileSync(file(), JSON.stringify({ project: top })); return e.snapshot();
 }
+/** פותח חלון רגיל של Windows עם ההתקנה הרשמית, ואחריה ההתחברות של Claude בדפדפן. התוכנה לא רואה סיסמה ולא טוקן */
+function connect() {
+  if (process.platform !== 'win32') return { manual: 'curl -fsSL https://claude.ai/install.sh | bash && claude auth login' };
+  const exe = '"$env:USERPROFILE\\.local\\bin\\claude.exe"', install = `if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not (Test-Path ${exe})) { irm https://claude.ai/install.ps1 | iex }`;
+  spawn('powershell.exe', ['-NoExit', '-Command', `${install}; if (Test-Path ${exe}) { & ${exe} auth login } else { claude auth login }`], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+  return {};
+}
+
 /** רק החלון שלנו יכול לבקש דברים, ורק מהרשימה הזו */
 const on = (name: string, f: (...a: any[]) => unknown) => ipcMain.handle(name, (ev, ...a) => { if (!ev.senderFrame?.url.startsWith('btl://app/')) throw new Error('בקשה לא מוכרת'); return f(...a); });
 const need = () => { if (!engine) throw new Error('אין פרויקט פתוח.'); return engine; };
@@ -33,8 +44,11 @@ const need = () => { if (!engine) throw new Error('אין פרויקט פתוח.
 on('load', async () => { if (engine) return engine.snapshot(); const p = process.env.BTL_PROJECT ?? settings().project ?? bundled(); if (!p) return null; try { return await open(p); } catch (e) { log(String(e)); return null; } });
 on('pick', async () => { const r = await dialog.showOpenDialog(win!, { title: 'בחירת פרויקט', properties: ['openDirectory'] }); return r.canceled ? null : open(r.filePaths[0]); });
 on('learn', (id: string, level: number, via: string) => need().learn(String(id), Math.min(3, Math.max(1, Math.trunc(level))) as 1 | 2 | 3, via === 'check' ? 'check' : 'self'));
-on('lesson', (id: string) => need().lesson(String(id), true));
+on('lesson', (id: string) => need().lesson(String(id)));
 on('question', (id: string, attempt: number) => need().question(String(id), Math.max(0, Math.trunc(attempt) || 0)));
+on('auto', (v: boolean) => need().setAuto(v === true));
+on('relink', () => need().checkClaude());
+on('connect', () => connect());
 on('layout', (l: unknown) => need().saveLayout(l));
 on('pull', async () => { await need().pull(); await send(); });
 on('edit', (id: string) => { const e = need(), u = e.project.graph.units.get(String(id)); if (u) return shell.openExternal(`vscode://file/${encodeURI(join(e.root, u.file).replaceAll('\\', '/').replace(/^\//, ''))}:${u.start.row + 1}`); });

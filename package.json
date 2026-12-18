@@ -2,7 +2,7 @@
   "name": "between-the-lines-learn",
   "displayName": "Between the Lines",
   "description": "Claude builds the code. Between the Lines builds your understanding of it.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "orsmo12",
   "private": true,
   "license": "UNLICENSED",

@@ -368,7 +368,7 @@ export class Engine {
         more: isFile(u) ? 0 : Math.max(0, t.length - 60),
         v: this.level(u),
         ch: !!r && r.level > 0 && c.changed(r, u),
-        due: r?.due,
+        due: this.dueAt(u),
         no: this.state.waived?.includes(u.id) || undefined,
       };
     });
@@ -380,14 +380,22 @@ export class Engine {
     const home = (id: string) => ix.get(id) ?? ix.get(`${p.graph.units.get(id)!.file}::file`),
       seen = new Map<string, number>(),
       edges: any[] = [];
-    const add = (a: number | undefined, b: number | undefined, via: string, f: string, row: number) => {
+    /** השורה שמוכיחה את הקשר. שורה ארוכה נחתכת סביב השם */
+    const quote = (f: string, row: number, name: string) => {
+      const t = (src.get(f)?.[row] ?? '').trim();
+      if (t.length <= 120) return t;
+      const i = Math.max(0, Math.min(t.indexOf(name) - 40, t.length - 120));
+      return `${i ? '…' : ''}${t.slice(i, i + 120)}${i + 120 < t.length ? '…' : ''}`;
+    };
+    const add = (a: number | undefined, b: number | undefined, via: string, f: string, row: number, name: string) => {
       if (a === undefined || b === undefined || a === b) return;
       const k = `${a},${b}`;
       if (seen.has(k)) return;
       seen.set(k, 1);
-      edges.push([a, b, via, `${f}:${row + 1}`]);
+      edges.push([a, b, via, `${f}:${row + 1}`, quote(f, row, name)]);
     };
-    for (const e of p.graph.edges) add(home(e.from), home(e.to), e.via, p.graph.units.get(e.from)!.file, e.row);
+    for (const e of p.graph.edges)
+      add(home(e.from), home(e.to), e.via, p.graph.units.get(e.from)!.file, e.row, p.graph.units.get(e.to)!.name);
     for (const [name, l] of p.graph.tables) {
       const i = nodes.length,
         votes = new Map<number, number>();
@@ -414,8 +422,8 @@ export class Engine {
       });
       for (const e of l)
         e.via === 'write'
-          ? add(home(e.from), i, 'write', p.graph.units.get(e.from)!.file, e.row)
-          : add(i, home(e.from), 'read', p.graph.units.get(e.from)!.file, e.row);
+          ? add(home(e.from), i, 'write', p.graph.units.get(e.from)!.file, e.row, name)
+          : add(i, home(e.from), 'read', p.graph.units.get(e.from)!.file, e.row, name);
     }
     const from = new Date(Date.now() - 7 * 864e5),
       wk = c.localDay(from),
@@ -466,7 +474,8 @@ export class Engine {
   async answer(id: string, kind: 'read' | 'question' | 'review', ok: boolean, now = new Date()) {
     const u = this.unit(id),
       was = this.level(u),
-      due = this.due(u, now);
+      due = this.due(u, now),
+      old = !this.state.nodes[id]?.due; // רמה מהשיטה הישנה: תשובה אחת, בלי תאריך חזרה
     const level =
       kind === 'read'
         ? Math.max(1, was)
@@ -477,10 +486,10 @@ export class Engine {
           : !due
             ? was
             : ok
-              ? Math.min(4, was + 1)
+              ? Math.min(4, (old ? 2 : was) + 1)
               : 2;
     await this.store.event({ type: 'answer', id, kind, ok, level });
-    if (kind === 'question' && !ok) return { level: was, due: this.state.nodes[id]?.due };
+    if (kind === 'question' && !ok) return { level: was, due: this.dueAt(u) };
     const r = c.setLevel(this.state, u, level as c.Level, kind === 'read' ? 'self' : 'check', now);
     if (level < 2) delete r.due;
     else if (level !== was || due || !r.due)
@@ -488,15 +497,21 @@ export class Engine {
     await this.store.save(this.state);
     return { level, due: r.due };
   }
+  /** מתי לבדוק שוב. תא מהשיטה הישנה נשמר בלי תאריך, ולכן הבדיקה שלו היא למחרת הלימוד */
+  private dueAt(u: c.Unit) {
+    const r = this.state.nodes[u.id];
+    return r?.due ?? (r && r.level >= 2 ? c.tomorrow(new Date(r.levelAt)) : undefined);
+  }
   /** הגיע הזמן לבדוק שוב, והקוד הוא עדיין אותו קוד */
   private due(u: c.Unit, now = new Date()) {
-    const r = this.state.nodes[u.id];
-    return !!r?.due && this.level(u) >= 2 && !c.changed(r, u) && +new Date(r.due) <= +now;
+    const r = this.state.nodes[u.id],
+      at = this.dueAt(u);
+    return !!at && this.level(u) >= 2 && !c.changed(r, u) && +new Date(at) <= +now;
   }
   /** "מצא את הבאג", או שאלה מהקוד כשאין בפונקציה מקום הוגן לשתול בו טעות */
   async review(id: string) {
     const u = this.unit(id),
-      seed = parseInt(sha(`${u.body}${this.state.nodes[id]?.due ?? ''}`).slice(0, 8), 16),
+      seed = parseInt(sha(`${u.body}${this.dueAt(u) ?? ''}`).slice(0, 8), 16),
       bug = c.plant(u, await readFile(join(this.root, u.file), 'utf8'), seed);
     if (bug) return { bug };
     const q = this.question(id, seed % 5) ?? this.question(id);

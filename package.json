@@ -2,7 +2,7 @@
   "name": "between-the-lines",
   "productName": "Between the Lines",
   "description": "See how much of your AI-written code you actually understand, and close the gap.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "license": "UNLICENSED",
   "author": "Or Smolarchik (https://github.com/orsmo12)",

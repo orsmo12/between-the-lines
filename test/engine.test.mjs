@@ -83,6 +83,10 @@ test('כל קו במסך מצביע על שורה אמיתית, והאפליקצ
       'jobs>show:read:app.js:2',
       'one.py>alpha:value:one.py:17',
     ]);
+    assert.ok(
+      x.edges.some(([, , v, , code]) => v === 'call' && code === 'total = alpha(items)'),
+      'כל קשר מגיע עם השורה שמוכיחה אותו',
+    );
     assert.ok(!g(s.a, 'status', '--porcelain').includes('between'), 'הנתונים מוסתרים מ-git');
   } finally {
     await s.done();
@@ -378,6 +382,24 @@ test('הבנה נבנית לאורך זמן: שאלה היום, באג מחר, �
     s.e.state.nodes[A].due = '2020-01-01T00:00:00Z';
     assert.deepEqual(s.e.next().review, [A]);
     assert.equal(s.e.next().ids[0], A, 'חזרה קודמת לחומר חדש');
+  } finally {
+    await s.done();
+  }
+});
+test('תא מהשיטה הישנה, בלי תאריך, חוזר לבדיקה למחרת ולא מקבל רמה בחינם', async () => {
+  const s = await setup();
+  try {
+    await s.e.answer(A, 'question', true, new Date('2026-12-01T10:00:00'));
+    const r = s.e.state.nodes[A];
+    r.level = 3;
+    delete r.due;
+    assert.deepEqual(s.e.next().review, [A]);
+    assert.ok((await s.e.snapshot()).nodes.find((n) => n.id === A).due, 'גם המסך יודע שהגיע הזמן');
+    assert.equal((await s.e.answer(A, 'review', true, new Date('2026-12-01T12:00:00'))).level, 3, 'באותו יום עוד לא');
+    delete r.due;
+    const a = await s.e.answer(A, 'review', true, new Date('2026-12-02T12:00:00'));
+    assert.equal(a.level, 3, 'הרמה הזו מוצדקת רק עכשיו');
+    assert.ok(a.due > '2026-12-08');
   } finally {
     await s.done();
   }

@@ -61,11 +61,10 @@ function data(next) {
     x.down = [];
     x.ev = new Map();
   });
-  E.forEach(([a, b, via, at]) => {
+  E.forEach(([a, b, via, at, code]) => {
     N[a].down.push(b);
     N[b].up.push(a);
-    N[a].ev.set(b, [via, at, 1]);
-    if (!N[b].ev.has(a)) N[b].ev.set(a, [via, at, 0]);
+    N[a].ev.set(b, [via, at, code]);
   });
   if (live) return;
   /* רק בהדגמה: רמות הבנה מומצאות */
@@ -427,7 +426,8 @@ function light() {
     const on = !set || set.has(i);
     goal[i * 4] = x.t ? 0.5 : at.news && on ? Math.max(0.5, x.v / 4) : x.v / 4;
     goal[i * 4 + 1] = on ? 1 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
-    goal[i * 4 + 3] = near ? (i === at.n ? 1 : near.has(i) ? 0.5 : 0) : 0;
+    /* 0.89: הקו אל החלק שנבחר בעץ נדלק, בלי להדליק את שאר הקווים שלו */
+    goal[i * 4 + 3] = near ? (i === at.n ? 1 : near.has(i) ? (tab === 'links' && x.id === link ? 0.89 : 0.4) : 0) : 0;
   });
 }
 const near = (i) =>
@@ -465,7 +465,7 @@ function view(ids, tight) {
   if (calm) fly.t = 1;
 }
 const side = $('#side');
-function go(next, keep) {
+function go(next, keep, open = 'why') {
   Object.assign(at, { a: null, f: null, n: null, hits: null, news: false }, keep ? {} : { tour: null }, next);
   if (at.n !== null) {
     at.f = N[at.n].f || null;
@@ -473,7 +473,10 @@ function go(next, keep) {
   } else if (at.f) at.a = N.find((x) => x.f === at.f).a;
   ctl.autoRotate = !calm && at.a === null && at.tour === null;
   quiz = null;
-  tab = 'why';
+  tab = open;
+  link = null;
+  wide = {};
+  if (open !== 'links') trail = [];
   panel();
   crumbs();
   drawTour();
@@ -515,6 +518,10 @@ let quiz = null,
   tab = 'why',
   hint = 0,
   hintAt = 0;
+/* עץ הקשרים: מה נבחר בו, איזה צד פתוח עד הסוף, ומאיפה הגענו */
+let link = null,
+  wide = {},
+  trail = [];
 function panel() {
   const owed = live && at.news,
     open = owed || (at.a !== null && !(at.tour !== null && !at.deep));
@@ -555,27 +562,12 @@ function panel() {
           return e ? `<button data-l="${i}">${b}</button>` : `<div>${b}</div>`;
         }).join('')}${x.more ? `<div><u></u><span class="soft">+${x.more}</span></div>` : ''}</div>`
       : '';
-    const rel = (i, out) => {
-      const [v, w] = x.ev.get(i);
-      return `<li><button data-n="${esc(N[i].id)}"><span>${nm(N[i])}<small>${esc(VIA[v]?.[out ? 0 : 1] ?? VIA.call[out ? 0 : 1])} <bdi dir="ltr">${esc(base(w))}</bdi></small></span><em>${N[i].t ? '' : LV[N[i].v]}</em></button></li>`;
-    };
-    const sec = (h, xs, out) =>
-      xs.length
-        ? `<h2>${h}</h2><ul class="ls">${xs
-            .sort((a, b) => N[b].w - N[a].w)
-            .slice(0, 12)
-            .map((i) => rel(i, out))
-            .join('')}</ul>${xs.length > 12 ? `<p class="soft">ועוד ${xs.length - 12}</p>` : ''}`
-        : '';
-    const links =
-      sec(x.t ? 'מי קורא מכאן' : 'נעזר ב', [...x.down], 1) +
-      sec(
-        x.t ? 'מי כותב לכאן' : 'משתמשים בו',
-        [...x.up].filter((i) => !x.down.includes(i)),
-        0,
-      );
-    if (x.t)
-      return (side.innerHTML = `${close}<h1>${nm(x)}</h1><p>כאן נשמר מידע בענן. חלקים שלא קוראים זה לזה ישירות נפגשים דרך הטבלה הזו.</p>${links}`);
+    const links = tree(x);
+    if (x.t) {
+      tab = 'links';
+      side.innerHTML = `<header>${close}<h1>${nm(x)}</h1><p>מידע ששמור בענן. כאן נפגשים חלקים שלא קוראים זה לזה.</p></header><div id="body">${links}</div>`;
+      return branches();
+    }
     const old = k?.old,
       due = isDue(x),
       can = k && !old; // יש הסבר עדכני, ולכן יש גם שאלה עליו
@@ -603,7 +595,7 @@ function panel() {
           : `<p class="lead">${esc(sub(x) || 'עוד אין הסבר לחלק הזה, וגם אין הערה בקוד.')}</p>${ask}`,
       code: () =>
         `${k && Object.keys(k.lines).length ? `<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>` : ''}${src}`,
-      links: () => links || '<p class="soft">אף חלק אחר לא מחובר אליו ישירות.</p>',
+      links: () => links,
     }[tab === 'test' ? 'why' : tab]();
     const more = live
       ? `<div class="more"><button class="txt" data-edit>לפתוח בעורך</button>${x.v < 2 && !x.no ? '<button class="txt" data-read>קראתי, בלי בדיקה</button>' : ''}${x.v < 2 ? `<button class="txt" data-no>${x.no ? 'להחזיר ללמידה' : 'לוותר על זה'}</button>` : ''}</div>`
@@ -619,9 +611,118 @@ function panel() {
           : can || live
             ? '<button class="go" data-test>לבדוק שהבנתי</button>'
             : '';
-    side.innerHTML = `<header>${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[1, 2, 3, 4].map((i) => `<i class="${i <= x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${state}</p><div class="tabs" role="tablist">${tabs}</div></header><div id="body">${body}${tab === 'why' ? more : ''}</div>${main ? `<footer>${main}</footer>` : ''}`;
+    side.innerHTML = `<header class="${tab}">${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[1, 2, 3, 4].map((i) => `<i class="${i <= x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${state}</p><div class="tabs" role="tablist">${tabs}</div></header><div id="body">${body}${tab === 'why' ? more : ''}</div>${main && tab !== 'links' ? `<footer>${main}</footer>` : ''}`;
+    if (tab === 'links') branches();
     if (tab === 'test') test(x);
   }
+}
+/* מימין מי שמשתמש בחלק, באמצע החלק עצמו, ומשמאל במה הוא נעזר. כל ענף הוא שורה אמיתית בקוד */
+/* בעץ מופיעים השמות מהקוד, כדי שיתאימו לשורה שמוכיחה את הקשר. השם בעברית מתחת */
+const id = (x) => ltr(x.n || base(x.f));
+const FEW = 4,
+  MANY = 40;
+const kin = (x) => {
+  // קודם טבלאות וחלקים שאפשר כבר ללמוד, ואחר כך לפי חשיבות
+  const rank = (y) => (y.t ? 3 : y.x ? 2 : y.n ? 1 : 0),
+    sort = (xs) => [...new Set(xs)].sort((a, b) => rank(N[b]) - rank(N[a]) || N[b].w - N[a].w);
+  return { up: sort(x.up.filter((i) => !x.down.includes(i))), down: sort(x.down) };
+};
+function tree(x) {
+  const k = kin(x);
+  if (!k.up.length && !k.down.length) return '<p class="soft">לא נמצא בקוד חלק אחר שמחובר אליו ישירות.</p>';
+  const leaf = (i, d) => {
+    const y = N[i];
+    return `<button class="leaf" data-k="${esc(y.id)}" style="--c:${A[y.a].color}"><i class="v${y.v}"></i><span>${id(y)}<small>${y.t ? 'טבלה בענן' : y.x ? esc(y.x.t) : y.n ? (y.f === x.f ? 'באותו קובץ' : ltr(base(y.f))) : d === 'down' ? 'פונקציה קטנה בקובץ' : 'קובץ'}</small></span></button>`;
+  };
+  const arm = (d, h, none) => {
+    const xs = k[d],
+      m = wide[d] ? MANY : FEW,
+      cut = xs.length > m + 1 ? xs.slice(0, m) : xs,
+      rest = xs.length - cut.length;
+    return `<div class="arm ${d}"><h2>${h}</h2>${cut.map((i) => leaf(i, d)).join('') || `<p class="soft">${none}</p>`}${rest ? (wide[d] ? `<p class="soft">ועוד ${rest}</p>` : `<button class="txt" data-wide="${d}">ועוד ${rest}</button>`) : ''}</div>`;
+  };
+  const from = N.find((y) => y.id === trail.at(-1));
+  return `${from ? `<button class="txt" data-back>חזרה אל ${id(from)}</button>` : ''}<div class="tree${wide.up || wide.down ? ' big' : ''}" role="group" aria-label="עץ הקשרים"><svg aria-hidden="true"></svg>${arm('up', x.t ? 'כותבים לכאן' : 'משתמשים בו', x.t ? 'לא נמצא מי כותב לכאן' : 'לא נמצא מי קורא לו')}<div class="me"><i class="v${x.v}"></i><b>${id(x)}</b></div>${arm('down', x.t ? 'קוראים מכאן' : 'נעזר ב', x.t ? 'לא נמצא מי קורא מכאן' : 'לא נעזר באף חלק אחר')}</div><p id="about"></p>`;
+}
+/* המשפט נקרא לפי כיוון הקשר: a הוא מי שהשורה כתובה אצלו. בטבלה שקוראים ממנה הכיוון הפוך */
+const SAY = {
+  call: (a, b) => `${a} קורא ל-${b}`,
+  value: (a, b) => `${a} משתמש ב-${b}`,
+  pass: (a, b) => `${a} מעביר הלאה את ${b}, כדי שיופעל אחר כך`,
+  string: (a, b) => `כפתור ש-${a} מצייר מפעיל את ${b}`,
+  api: (a, b) => `${a} פונה לשרת, אל ${b}`,
+  write: (a, b) => `${a} כותב אל ${b}`,
+  read: (a, b) => `${b} קורא מתוך ${a}`,
+};
+function branches() {
+  const x = N[at.n],
+    box = side.querySelector('.tree');
+  if (!box) return;
+  const k = kin(x),
+    ids = [...k.up, ...k.down].map((i) => N[i].id);
+  if (!ids.includes(link)) link = N[k.up[0] ?? k.down[0]].id;
+  const all = [...box.querySelectorAll('.leaf')],
+    y = N.find((z) => z.id === link);
+  all.forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === link));
+  const tell = (a, b) => {
+    const e = a.ev.get(b.i);
+    if (!e) return '';
+    const [v, w, code] = e;
+    const to = b.n || v === 'value' ? id(b) : `פונקציה קטנה בקובץ ${id(b)}`; // קובץ לא נקרא, רק מה שבתוכו
+    return `<p>${(SAY[v] ?? SAY.call)(id(a), to)} <span class="soft">(<bdi dir="ltr">${esc(base(w))}</bdi>)</span></p>${code ? `<pre class="line">${esc(code)}</pre>` : ''}`;
+  };
+  const about = y.t ? '' : (y.x?.idea ?? sub(y));
+  side.querySelector('footer')?.remove();
+  side.insertAdjacentHTML(
+    'beforeend',
+    `<footer id="rel" role="status"><button class="txt" data-jump="${esc(y.id)}">לעץ שלו</button>${tell(x, y)}${tell(y, x)}</footer>`,
+  );
+  $('#about').innerHTML = about ? `<b>מה עושה ${id(y)}?</b> ${esc(about)}` : '';
+  /* מודדים אחרי שהדפדפן סידר את השמות, כי שם ארוך תופס שתי שורות */
+  const me = box.querySelector('.me'),
+    dot = me.querySelector('i'),
+    tall = Math.min(box.offsetHeight, 250);
+  me.style.marginTop = `${Math.max(0, tall / 2 - dot.offsetHeight / 2)}px`;
+  const spot = (e) => {
+    let l = 0,
+      t = 0;
+    for (let n = e; n && n !== box; n = n.offsetParent) {
+      l += n.offsetLeft;
+      t += n.offsetTop;
+    }
+    return [l + e.offsetWidth / 2, t + e.offsetHeight / 2];
+  };
+  const [cx, cy] = spot(dot),
+    r = dot.offsetWidth / 2;
+  const line = (b) => {
+    const [lx, ly] = spot(b.querySelector('i')),
+      up = !!b.closest('.up'),
+      s = up ? 1 : -1,
+      x1 = lx - s * 8,
+      x2 = cx + s * (r + 5),
+      m = (x1 + x2) / 2,
+      on = b.dataset.k === link;
+    /* הקו תמיד מצויר מהמשתמש אל מי שמשתמשים בו, ולכן החץ מראה את כיוון הקריאה */
+    const d = up ? `M${x1} ${ly}C${m} ${ly} ${m} ${cy} ${x2} ${cy}` : `M${x2} ${cy}C${m} ${cy} ${m} ${ly} ${x1} ${ly}`;
+    return [
+      on,
+      `<path d="${d}" class="${on ? 'on' : ''}" style="--c:${on ? b.style.getPropertyValue('--c') : '#fff'}"/>`,
+      up,
+      x1,
+      ly,
+    ];
+  };
+  const ls = all.map(line).sort((a, b) => a[0] - b[0]),
+    head = (px, py, c) => `<path class="head" d="M${px} ${py}l7 -4.5v9z" style="fill:${c}"/>`,
+    hot = all.find((b) => b.dataset.k === link)?.style.getPropertyValue('--c');
+  box.querySelector('svg').innerHTML =
+    ls.map((l) => l[1]).join('') +
+    (k.up.length ? head(cx + r + 2, cy, ls.some((l) => l[0] && l[2]) ? hot : '#8b96a8') : '') +
+    ls
+      .filter((l) => !l[2])
+      .map((l) => head(l[3] - 1, l[4], l[0] ? hot : '#8b96a8'))
+      .join('');
+  light();
 }
 function debtPanel(close) {
   const d = D.debt,
@@ -633,15 +734,6 @@ function debtPanel(close) {
       .join(', ') || 'חשוב לפי המקום שלו בפרויקט';
   side.innerHTML = `<header>${close}<h1>החוב שלי</h1><p class="soft">קוד שנכתב בשבילך ועוד לא הבנת. הכי יקר להשאיר פתוח: קוד חשוב שמשתנה הרבה.</p></header><div id="body"><dl class="sum"><div><dt>נבנו השבוע</dt><dd>${d.built}</dd></div><div><dt>מתוכם הבנת</dt><dd>${d.paid}</dd></div><div><dt>למדת השבוע</dt><dd>${d.learned}</dd></div></dl><h2>מה הכי דחוף</h2><ul class="ls">${rows.map(([y, t]) => `<li><button data-n="${esc(y.id)}"><span>${nm(y)}<small>${why(t)}</small></span><em>${y.x ? 'יש הסבר' : ''}</em></button></li>`).join('')}</ul>${d.waived ? `<p class="soft" style="margin-top:14px">ויתרת על ${parts(d.waived)}. הם לא נספרים כאן, וגם לא כמובנים.</p>` : ''}</div>`;
 }
-const VIA = {
-  call: ['נקרא בשורה', 'קורא לו בשורה'],
-  value: ['מוזכר בשורה', 'מזכיר אותו בשורה'],
-  pass: ['מועבר הלאה בשורה', 'מעביר אותו בשורה'],
-  string: ['נקרא מכפתור, שורה', 'מפעיל אותו מכפתור, שורה'],
-  api: ['פנייה לשרת בשורה', 'פונה אליו בשורה'],
-  write: ['כותב לטבלה בשורה', 'כותב לכאן בשורה'],
-  read: ['קורא מהטבלה בשורה', 'מקבל מהטבלה בשורה'],
-};
 /* הבדיקה מחליפה את תוכן החלונית, כדי שההסבר לא יהיה מול העיניים */
 const stage = (html, foot = '') => {
   $('#body').innerHTML = html;
@@ -671,10 +763,15 @@ async function test(x) {
         `<h2>מצא את הבאג</h2><p class="lead">שתלנו טעות אחת בעותק של הקוד. לחץ על השורה השגויה.</p>${x.x ? `<p class="soft">תזכורת: ${esc(x.x.idea)}</p>` : ''}<div class="src" role="group" aria-label="הקוד עם הטעות">${r.bug.code.map((t, i) => `<button data-b="${i}" class="plain"><u>${x.l + i}</u><span>${esc(t) || ' '}</span></button>`).join('')}</div><p id="say" role="status"></p>`,
       );
     }
-    if (x.x && !x.x.old) return showQ(x.x, 'question');
+    /* אחרי טעות כבר ראית את התשובה, ולכן הניסיון הבא הוא שאלה אחרת, מתוך הקוד */
+    if (x.x && !x.x.old && !missed.has(x.id)) return showQ(x.x, 'question');
     const q = live && (await B.question(x.id, (tries[x.id] = (tries[x.id] ?? -1) + 1)));
     if (!here()) return;
-    q ? showQ(auto(q), 'question') : stage('<p class="lead">אין שאלה טובה לחלק הזה בלי הסבר.</p>');
+    q
+      ? showQ(auto(q), 'question')
+      : x.x && !x.x.old
+        ? showQ(x.x, 'question')
+        : stage('<p class="lead">אין שאלה טובה לחלק הזה בלי הסבר.</p>');
   } catch (e) {
     if (here()) stage(`<p role="alert">${esc(msg(e))}</p>`);
   }
@@ -714,7 +811,7 @@ side.onclick = (e) => {
       : tab === 'test'
         ? ((tab = 'why'), panel())
         : at.tour !== null
-          ? ((at.deep = false), go({ n: at.n }, true))
+          ? ((at.deep = false), go({ n: T[at.tour].s[at.stop] }, true))
           : at.n !== null
             ? go(at.f ? { f: at.f } : { a: at.a })
             : at.f
@@ -723,6 +820,25 @@ side.onclick = (e) => {
   if (b.dataset.n) {
     const i = N.findIndex((y) => y.id === b.dataset.n);
     return i >= 0 && go({ n: i });
+  }
+  if (b.dataset.k) {
+    link = b.dataset.k;
+    return branches();
+  }
+  if (b.dataset.wide) {
+    wide[b.dataset.wide] = true;
+    $('#body').innerHTML = tree(x);
+    return branches();
+  }
+  if (b.dataset.jump || 'back' in b.dataset) {
+    const back = 'back' in b.dataset,
+      i = N.findIndex((y) => y.id === (back ? trail.at(-1) : b.dataset.jump));
+    if (i < 0) return;
+    const here = at.n;
+    trail = back ? trail.slice(0, -1) : [...trail, x.id];
+    go({ n: i }, at.tour !== null, 'links');
+    link = N[here].id; // מראים קודם את הקשר שדרכו הגענו
+    return branches();
   }
   if (b.dataset.f) return go({ f: b.dataset.f });
   if (b.dataset.l) {
@@ -734,7 +850,8 @@ side.onclick = (e) => {
   }
   if (b.dataset.tab) {
     tab = b.dataset.tab;
-    return panel();
+    panel();
+    return light();
   }
   if ('test' in b.dataset) return test(x);
   if ('on' in b.dataset) return onward();
@@ -773,7 +890,8 @@ side.onclick = (e) => {
     return setTimeout(() => answer(x, 'review', ok, '', bug), calm ? 0 : 700);
   }
 };
-const tries = {};
+const tries = {},
+  missed = new Set();
 const onward = () => {
   if (at.tour === null) return go({});
   at.deep = false;
@@ -791,6 +909,7 @@ async function answer(x, kind, ok, because = '', bug = null) {
     } catch (e) {
       return stage(`<p role="alert">${esc(msg(e))}</p>`);
     }
+  if (kind === 'question') ok ? missed.delete(x.id) : missed.add(x.id);
   x.v = r.level;
   x.due = r.due;
   if (ok) x.ch = false;
@@ -1061,7 +1180,7 @@ function placeLabels() {
   // תווית שמתנגשת באחרת, או יוצאת מהאזור הפנוי, נעלמת
   const used = [],
     slim = innerWidth < 860,
-    L = !side.hidden && !slim ? 470 : 6,
+    L = !side.hidden && !slim ? side.offsetLeft + side.offsetWidth + 12 : 6,
     B = innerHeight - (slim && !side.hidden ? innerHeight * 0.54 : 100);
   for (const l of lbs) {
     const [x, y, z] = proj(l.p),
@@ -1192,8 +1311,10 @@ function size() {
   drawTour();
   cam.updateProjectionMatrix();
 }
+document.fonts?.addEventListener('loadingdone', () => tab === 'links' && at.n !== null && branches());
 addEventListener('resize', () => {
   size();
+  if (tab === 'links' && at.n !== null) branches();
   frameIt();
 });
 let off = 0,

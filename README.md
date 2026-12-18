@@ -10,6 +10,7 @@
 
 - **Your project as a brain.** Every cell is a function, file or database table. Cells light up as you understand them.
 - **Every line is real.** A connection is drawn only if a specific line of code proves it, and you can see that file and line.
+- **A connection tree for every part.** Who uses it, what it relies on, and the exact line that proves each link. Walk from part to part.
 - **Understanding is earned over time.** First an explanation and one question. At least a day later, *find the bug*: one real line of the function has been changed, and you point to it. Then again after a week.
 - **Debt, with interest.** See how much was built this week, how much of it you understood, and what costs the most to leave open: important code that keeps changing. You can also choose not to learn something.
 - **Live sync.** When the code changes, the cells you understood dim, and the new code moves to the front of the queue.

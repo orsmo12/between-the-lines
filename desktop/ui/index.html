@@ -206,10 +206,134 @@
         font-size: 14px;
         color: color-mix(in srgb, var(--c) 55%, #fff);
       }
-      .lb .of {
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--c);
+        margin-inline-end: 7px;
+        flex: none;
+      }
+      #map {
+        position: fixed;
+        top: 92px;
+        left: 26px;
+        width: 232px;
+        z-index: 3;
+      }
+      #map svg {
         display: block;
+        width: 168px;
+        margin: 0 auto;
+      }
+      #map circle {
+        fill: none;
+        stroke: var(--c);
+        stroke-width: 15;
+      }
+      #map .all {
+        stroke-opacity: 0.42;
+      }
+      #map g[data-m] {
+        cursor: pointer;
+        transition: opacity 0.2s;
+      }
+      #map .off {
+        opacity: 0.3;
+      }
+      #mid {
+        position: absolute;
+        top: 0;
+        left: 32px;
+        width: 168px;
+        height: 168px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        line-height: 1.25;
+      }
+      #mid b {
+        font-size: 26px;
+        font-weight: 500;
+      }
+      #mid span {
         font-size: 13px;
         color: var(--soft);
+      }
+      #map ul {
+        list-style: none;
+        margin: 10px 0 0;
+        padding: 0;
+      }
+      #map li button {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        min-height: 31px;
+        padding: 0 10px;
+        border-radius: 9px;
+        font-size: 15px;
+        transition: opacity 0.2s;
+      }
+      #map li button:hover {
+        background: #ffffff14;
+      }
+      #map li span {
+        flex: 1;
+      }
+      #map em {
+        font-style: normal;
+        font-variant-numeric: tabular-nums;
+        color: var(--soft);
+      }
+      .lb .num {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        margin: 0 auto 4px;
+        border-radius: 50%;
+        border: 2px solid var(--c);
+        background: #07090f;
+        font-style: normal;
+        font-size: 14px;
+        font-weight: 600;
+        text-shadow: none;
+        color: var(--ink);
+      }
+      .lb .num.on {
+        background: var(--c);
+        color: #0b0d12;
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 30%, transparent);
+      }
+      .lb .num.past {
+        opacity: 0.45;
+      }
+      .steps {
+        display: flex;
+        gap: 5px;
+        width: 220px;
+        margin: 0 0 10px;
+      }
+      .steps i {
+        flex: 1;
+        height: 5px;
+        border-radius: 3px;
+        background: #ffffff26;
+      }
+      .steps .past {
+        background: color-mix(in srgb, var(--hue) 45%, transparent);
+      }
+      .steps .on {
+        background: var(--hue);
+      }
+      @media (max-width: 1060px), (max-height: 590px) {
+        #map {
+          display: none;
+        }
       }
       #side .part {
         margin-top: 2px;
@@ -1045,6 +1169,7 @@
       }
     </style>
     <aside id="side" hidden></aside>
+    <div id="map" hidden></div>
     <section id="tour" hidden aria-live="polite"></section>
     <div id="time">
       <button id="play" aria-label="להריץ את הצמיחה של הפרויקט">

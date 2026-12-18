@@ -456,7 +456,7 @@ function view(ids, tight) {
             ),
           )
       : ids
-        ? Math.max(0.3, ...ids.map((i) => pos[i].distanceTo(c)))
+        ? Math.max(0.3, ...ids.map((i) => pos[i].distanceTo(c))) * (at.tour !== null && !at.deep ? 1.12 : 1)
         : 1.17,
     out = ids && c.length() > 0.1 ? c.clone().normalize() : V(0.82, 0.22, 0.62);
   const dir = ids ? cam.position.clone().sub(ctl.target).normalize().lerp(out, 0.6).normalize() : V(0.86, 0.2, 0.5).normalize(),
@@ -489,14 +489,14 @@ function go(next, keep, open = 'why') {
   panel();
   crumbs();
   drawTour();
+  mapBox();
   light();
   frameIt();
   labels();
   learnBtn();
   $('#new').setAttribute('aria-pressed', at.news);
 }
-const frameIt = () =>
-  at.tour !== null && !at.deep ? view([...new Set([...T[at.tour].s, ...via])]) : view(idsOf(), at.n !== null);
+const frameIt = () => (at.tour !== null && !at.deep ? view(leg()) : view(idsOf(), at.n !== null));
 function crumbs() {
   const p = $('#path');
   p.replaceChildren();
@@ -514,6 +514,49 @@ function crumbs() {
   else if (at.n !== null) add(N[at.n].n);
 }
 
+/* מפת הפרויקט: טבעת אחת שהיא 100%. אורך הקשת הוא חלקו של התחום, והחלק המלא שבה הוא מה שהבנת */
+let mapKey = '';
+function mapBox() {
+  const m = $('#map');
+  m.hidden = at.a !== null || at.tour !== null || at.news;
+  if (m.hidden) return;
+  const rows = A.map((a, i) => ({ a, i, xs: N.filter((x) => x.a === i && !x.t) }))
+      .map((r) => ({ ...r, w: r.xs.reduce((z, x) => z + x.w, 0), s: score(r.xs), p: share(r.xs) }))
+      .filter((r) => r.w > 0)
+      .sort((a, b) => b.w - a.w),
+    all = rows.reduce((z, r) => z + r.w, 0),
+    key = JSON.stringify(rows.map((r) => [r.a.name, r.p, r.s]));
+  if (key === mapKey) return;
+  mapKey = key;
+  const C = 2 * Math.PI * 62,
+    gap = 3;
+  let from = 0;
+  const ring = rows
+    .map((r) => {
+      const len = (C * r.w) / all,
+        at = -(from + gap / 2),
+        arc = (v, c) => `<circle r="62" cx="80" cy="80" class="${c}" stroke-dasharray="${v} ${C}" stroke-dashoffset="${at}"/>`;
+      from += len;
+      return `<g data-m="${r.i}" style="--c:${r.a.color}">${arc(len - gap, 'all')}${r.s ? arc(Math.max(2, ((len - gap) * r.s) / 100), 'got') : ''}</g>`;
+    })
+    .join('');
+  m.innerHTML = `<svg viewBox="0 0 160 160" role="img" aria-label="כמה כל תחום מהווה מהפרויקט"><g transform="rotate(-90 80 80)">${ring}</g></svg><div id="mid"></div><ul>${rows.map((r) => `<li><button data-m="${r.i}" style="--c:${r.a.color}"><i class="dot"></i><span>${esc(r.a.name)}</span><em>${r.p}</em></button></li>`).join('')}</ul>`;
+  const tell = (r) => {
+    $('#mid').innerHTML = r
+      ? `<b>${r.p}</b><span>${r.s ? `הבנת ${pct(r.s)}%` : 'עוד לא התחלת'}</span>`
+      : `<b>100%</b><span>כל הפרויקט</span>`;
+    m.querySelectorAll('[data-m]').forEach((e) => e.classList.toggle('off', !!r && +e.dataset.m !== r.i));
+    at.hits = r ? r.a.ids : null;
+    light();
+  };
+  tell(null);
+  m.querySelectorAll('[data-m]').forEach((e) => {
+    const r = rows.find((z) => z.i === +e.dataset.m);
+    e.onpointerenter = e.onfocus = () => tell(r);
+    e.onpointerleave = e.onblur = () => tell(null);
+    e.onclick = () => go({ a: r.i });
+  });
+}
 /* החלונית: הרעיון, הסיבה, החלופה, השורות. ורק בסוף שאלה אחת */
 const LV = ['עוד לא הכרת', 'קראת', 'ענית נכון', 'מצאת את הבאג', 'זוכר לאורך זמן'];
 const isDue = (x) => x.v >= 2 && !x.ch && !!x.due && +new Date(x.due) <= Date.now();
@@ -1054,29 +1097,43 @@ function trace() {
   const s = T[k].s,
     r = T[k].r ?? s,
     legs = [];
+  /* כל קטע יודע בין אילו תחנות הוא, כדי שרק הדרך לתחנה הבאה תהיה מוארת */
+  let k0 = 0;
   r.slice(1).forEach((b, i) => {
     const w = route(r[i], b);
-    w?.slice(1).forEach((y, z) => legs.push([w[z], y]));
+    w?.slice(1).forEach((y, z) => legs.push([w[z], y, k0]));
     if (w) via.push(...w);
+    if (b === s[k0 + 1]) k0++;
   });
-  const m = (u) =>
-    new THREE.ShaderMaterial({
-      uniforms: { ...U, at: { value: u }, all: { value: legs.length } },
+  const m = (i, k) => {
+    const mine = legs.map((l, j) => [l[2], j]).filter((l) => l[0] === k);
+    return new THREE.ShaderMaterial({
+      uniforms: { ...U, at: { value: i - mine[0][1] }, all: { value: mine.length }, on: { value: 0 } },
       transparent: true,
       depthTest: false,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       vertexShader: 'varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader:
-        'uniform float time,at,all;varying float u;void main(){float g=(at+u)/all,s=0.;for(int i=0;i<3;i++){float d=(g-fract(time*.05+float(i)/3.))*all;s+=exp(-d*d*22.);}gl_FragColor=vec4(vec3(.85,.9,1.)*(.2+s*1.7),1.);}',
+        'uniform float time,at,all,on;varying float u;void main(){float g=(at+u)/all,d=(g-fract(time*.35)*1.3+.15)*all,s=exp(-d*d*14.)*step(.9,on);gl_FragColor=vec4(vec3(.85,.9,1.)*(on*.45+s*1.5),1.);}',
     });
-  legs.forEach(([a, b], i) => {
+  };
+  legs.forEach(([a, b, k], i) => {
     const real = N[a].down.includes(b),
       q = real ? arc(pos[a], pos[b]) : arc(pos[b], pos[a]);
-    const c = real ? q : new THREE.QuadraticBezierCurve3(q.v2, q.v1, q.v0);
-    path3.add(new THREE.Mesh(new THREE.TubeGeometry(c, 40, 0.0016, 6), m(i)));
+    const c = real ? q : new THREE.QuadraticBezierCurve3(q.v2, q.v1, q.v0),
+      t = new THREE.Mesh(new THREE.TubeGeometry(c, 40, 0.0013, 6), m(i, k));
+    t.userData = { k, ends: [a, b] };
+    path3.add(t);
   });
   scene.add(path3);
+}
+/* התחנה הנוכחית, הבאה, והדרך ביניהן */
+function leg() {
+  const s = T[at.tour].s,
+    out = new Set([s[at.stop], s[at.stop + 1] ?? s[at.stop]]);
+  path3?.children.forEach((t) => t.userData.k === at.stop && t.userData.ends.forEach((i) => out.add(i)));
+  return [...out];
 }
 function step(d) {
   const s = T[at.tour].s;
@@ -1098,6 +1155,9 @@ function drawTour() {
   b.hidden = at.tour === null || at.deep;
   $('#time').hidden = !b.hidden || (innerWidth < 860 && !side.hidden);
   if (b.hidden) return;
+  path3?.children.forEach(
+    (t) => (t.material.uniforms.on.value = t.userData.k === at.stop ? 1 : t.userData.k < at.stop ? 0.3 : 0.1),
+  );
   const s = T[at.tour].s,
     x = N[s[at.stop]],
     last = at.stop === s.length - 1;
@@ -1113,7 +1173,7 @@ function drawTour() {
         },
         alt,
       );
-  b.innerHTML = `<p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} ${T[at.tour].now ? 'חלק' : 'תחנה'} ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>`;
+  b.innerHTML = `<div class="steps" aria-hidden="true">${s.map((_, i) => `<i class="${i === at.stop ? 'on' : i < at.stop ? 'past' : ''}"></i>`).join('')}</div><p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} ${T[at.tour].now ? 'חלק' : 'תחנה'} ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>${last ? '' : `<p class="soft">אחר כך: ${nm(N[s[at.stop + 1]])}</p>`}`;
   b.append(...(T[at.tour].now ? [deep, next] : [next, deep]).map((f, i) => f(!!i)));
   if (at.stop) b.append(mk('אחורה', () => step(-1), true));
 }
@@ -1200,33 +1260,35 @@ function labels() {
     lbs.push({ b, p });
   };
   if (at.tour !== null && !at.deep) {
-    T[at.tour].s.forEach((i, k) =>
-      add(
-        pos[i],
-        k === at.stop ? '' : `${k + 1}. ${nm(N[i])}`,
-        () => {
-          at.stop = k;
-          step(0);
-        },
-        A[N[i].a].color,
-        'n',
-      ),
-    );
-    return [...new Set(via)]
-      .filter((i) => !T[at.tour].s.includes(i))
-      .forEach((i) => add(pos[i], `<span class="soft">דרך ${nm(N[i])}</span>`, () => {}, '#a3adbd', 'n'));
+    const { s } = T[at.tour],
+      cur = at.stop;
+    /* מספר על כל תחנה, ושם רק למי שחשוב עכשיו: איפה אתה ולאן ממשיכים */
+    s.map((i, k) => [i, k])
+      .sort((a, b) => (a[1] !== cur) - (b[1] !== cur) || (a[1] !== cur + 1) - (b[1] !== cur + 1))
+      .forEach(([i, k]) => {
+        add(
+          pos[i],
+          `<i class="num${k === cur ? ' on' : k < cur ? ' past' : ''}">${k + 1}</i>${k === cur ? `<b>${cur ? 'אתה כאן' : 'מתחילים כאן'}</b>` : k === cur + 1 ? `<span>${nm(N[i])}</span>` : ''}`,
+          () => {
+            at.stop = k;
+            step(0);
+          },
+          A[N[i].a].color,
+          'n st',
+        );
+        lbs.at(-1).b.title = title(N[i]);
+      });
+    /* תא שהדרך עוברת בו ואינו תחנה: רק השם שלו, קטן */
+    return leg()
+      .filter((i) => !s.includes(i))
+      .forEach((i) => add(pos[i], `<span class="soft">${id(N[i])}</span>`, () => {}, '#a3adbd', 'n'));
   }
   if (at.news) return;
   if (at.a === null)
     A.forEach((a, i) =>
       add(
         a.c.clone().multiplyScalar(i === 6 || i === 5 ? 1 : 1.3),
-        `<b>${esc(a.name)}</b><span>הבנת ${pct(
-          score(
-            a.ids.map((j) => N[j]),
-            now,
-          ),
-        )}%</span><span class="of">${share(a.ids.map((j) => N[j]))} מהפרויקט</span>`,
+        `<b><i class="dot"></i>${esc(a.name)}</b>`,
         () => go({ a: i }),
         a.color,
       ),
@@ -1254,20 +1316,22 @@ const v = V(0, 0, 0),
   };
 function placeLabels() {
   // תווית שמתנגשת באחרת, או יוצאת מהאזור הפנוי, נעלמת
-  const used = [],
+  const t = $('#tour'),
+    used = t.hidden ? [] : [[t.offsetLeft - 20, t.offsetTop - 10, t.offsetWidth + 40, t.offsetHeight + 40]],
     slim = innerWidth < 860,
     L = !side.hidden && !slim ? side.offsetLeft + side.offsetWidth + 12 : 6,
-    B = innerHeight - (slim && !side.hidden ? innerHeight * 0.54 : 100);
+    B = innerHeight - (slim && !side.hidden ? innerHeight * 0.54 : $('#time').hidden ? 16 : 100);
   for (const l of lbs) {
     const [x, y, z] = proj(l.p),
       w = (l.w ??= l.b.offsetWidth),
       h = (l.h ??= l.b.offsetHeight),
       X = Math.min(innerWidth - w - 8, Math.max(L, x - w / 2)),
-      Y0 = y + (l.b.classList.contains('n') ? 10 : -h / 2);
+      Y0 = y + (l.b.classList.contains('st') ? -14 : l.b.classList.contains('n') ? 10 : -h / 2);
     let Y = Y0,
       bad = true;
     const at0 = l.o ?? 0;
-    for (const o of [at0, 0, -h - 4, h + 4, -2 * h - 8, 2 * h + 8, -3 * h, 3 * h]) {
+    /* מספר של תחנה תמיד יושב בדיוק על התא שלו, או נעלם */
+    for (const o of l.b.classList.contains('st') ? [0] : [at0, 0, -h - 4, h + 4, -2 * h - 8, 2 * h + 8, -3 * h, 3 * h]) {
       Y = Y0 + o;
       bad =
         z > 1 ||
@@ -1347,6 +1411,7 @@ function setDay(x) {
   now = x;
   U.day.value = x >= days.length ? days.length + 9 : x;
   t.value = x;
+  mapBox();
   const k = N.filter((y) => !y.t && y.b <= x).length;
   $('#day').textContent = he(days[Math.min(days.length - 1, Math.floor(x))]);
   $('#built').textContent =
@@ -1408,7 +1473,7 @@ function frame(ms) {
     if (fly.t === 1) fly = null;
   }
   const slim = innerWidth < 860,
-    ox = side.hidden || slim ? 0 : -235,
+    ox = slim ? 0 : !side.hidden ? -235 : at.tour !== null ? 210 : 0,
     oy = side.hidden || !slim ? (at.tour !== null && !at.deep && slim ? innerHeight * 0.12 : 0) : innerHeight * 0.25,
     e = calm ? 1 : 1 - Math.exp(-dt * 6);
   off += (ox - off) * e;

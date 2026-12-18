@@ -1,5 +1,5 @@
-name: בדיקות
-on: [push, workflow_dispatch]
+name: CI
+on: [push, pull_request, workflow_dispatch]
 permissions: { contents: read }
 jobs:
   test:
@@ -10,9 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci --ignore-scripts --legacy-peer-deps
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run check
       - run: git clone -q https://github.com/orsmo12/findjob ../findjob && git -C ../findjob checkout -q 5e9748b
-      - run: FINDJOB="$PWD/../findjob" npm run package
-      - uses: actions/upload-artifact@v4
-        with: { name: "vsix-${{ matrix.os }}", path: "*.vsix" }
+      - run: FINDJOB="$PWD/../findjob" npm test

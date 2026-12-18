@@ -1,42 +1,37 @@
 {
-  "name": "between-the-lines-learn",
-  "displayName": "Between the Lines",
-  "description": "Claude builds the code. Between the Lines builds your understanding of it.",
+  "name": "between-the-lines",
+  "productName": "Between the Lines",
+  "description": "See how much of your AI-written code you actually understand, and close the gap.",
   "version": "0.5.1",
-  "publisher": "orsmo12",
   "private": true,
   "license": "UNLICENSED",
+  "author": "Or Smolarchik (https://github.com/orsmo12)",
   "repository": {
     "type": "git",
     "url": "https://github.com/orsmo12/between-the-lines"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "node": ">=22"
   },
-  "categories": [
-    "Education",
-    "Visualization"
-  ],
-  "main": "./dist/extension.js",
+  "main": "dist/desktop/main.cjs",
   "scripts": {
+    "start": "node build.mjs && electron dist/desktop/main.cjs",
     "build": "node build.mjs",
     "check": "tsc --noEmit",
     "test": "node build.mjs && node --test test/*.test.mjs",
-    "package": "npm run check && npm test && vsce package --skip-license --no-dependencies",
-    "judge": "node build.mjs && node scripts/judge.mjs",
-    "start": "node build.mjs && electron dist/desktop/main.cjs"
+    "format": "prettier --write core desktop test scripts build.mjs",
+    "judge": "node build.mjs && node scripts/judge.mjs"
   },
   "devDependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@fontsource/rubik": "^5.3.1",
     "@types/node": "^22.20.8",
     "@types/picomatch": "^4.0.3",
-    "@types/vscode": "1.90",
-    "@vscode/vsce": "^4.1.1",
     "cross-spawn": "^8.0.0",
     "electron": "^45.8.2",
     "esbuild": "^0.28.2",
     "picomatch": "^4.0.7",
+    "prettier": "^3.10.3",
     "resedit": "^3.1.1",
     "three": "^0.186.1",
     "tree-sitter-javascript": "^0.25.0",
@@ -44,311 +39,5 @@
     "tree-sitter-typescript": "^0.23.2",
     "typescript": "^5.9.3",
     "web-tree-sitter": "^0.25.10"
-  },
-  "activationEvents": [
-    "workspaceContains:.git",
-    "workspaceContains:.between-the-lines/config.json"
-  ],
-  "capabilities": {
-    "untrustedWorkspaces": {
-      "supported": false,
-      "description": "הכלי מריץ git בתיקייה"
-    },
-    "virtualWorkspaces": false
-  },
-  "contributes": {
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "btl",
-          "title": "Between the Lines",
-          "icon": "media/tree.svg"
-        }
-      ]
-    },
-    "views": {
-      "btl": [
-        {
-          "id": "btl.now",
-          "name": "עכשיו",
-          "type": "webview",
-          "icon": "media/tree.svg",
-          "when": "btl.state == ready"
-        },
-        {
-          "id": "btl.tree",
-          "name": "כל הקוד",
-          "icon": "media/tree.svg"
-        }
-      ]
-    },
-    "viewsWelcome": [
-      {
-        "view": "btl.tree",
-        "contents": "עוד לא התחלנו כאן.\nהכלי יסרוק את הקוד במחשב שלך בלבד, ויוסיף תיקייה מוסתרת מ-git.\n[התחל כאן](command:btl.start)",
-        "when": "btl.state == new"
-      },
-      {
-        "view": "btl.tree",
-        "contents": "צריך לפתוח תיקייה של פרויקט עם git.",
-        "when": "btl.state == nofolder"
-      },
-      {
-        "view": "btl.tree",
-        "contents": "משהו השתבש, והנתונים שלך לא נדרסו.\n[פרטים](command:btl.log)\n[שחזור מגיבוי](command:btl.restore)\n[נסה שוב](command:btl.refresh)",
-        "when": "btl.state == error"
-      }
-    ],
-    "commands": [
-      {
-        "command": "btl.start",
-        "title": "התחל כאן",
-        "category": "Between the Lines",
-        "icon": "$(play)"
-      },
-      {
-        "command": "btl.next",
-        "title": "מה ללמוד עכשיו?",
-        "category": "Between the Lines",
-        "icon": "$(mortar-board)"
-      },
-      {
-        "command": "btl.refresh",
-        "title": "סרוק מחדש",
-        "category": "Between the Lines",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "btl.filter",
-        "title": "סינון",
-        "category": "Between the Lines",
-        "icon": "$(filter)"
-      },
-      {
-        "command": "btl.study",
-        "title": "בדוק אותי",
-        "category": "Between the Lines",
-        "icon": "$(mortar-board)"
-      },
-      {
-        "command": "btl.markSeen",
-        "title": "סמן: ראיתי",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.markKnow",
-        "title": "סמן: מבין",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.ack",
-        "title": "ראיתי את השינוי",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.note",
-        "title": "פתח פתק",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.weight",
-        "title": "שנה משקל",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.config",
-        "title": "פתח הגדרות",
-        "category": "Between the Lines",
-        "icon": "$(gear)"
-      },
-      {
-        "command": "btl.doctor",
-        "title": "בדיקת התאמה למחשב",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.restore",
-        "title": "שחזור מגיבוי",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.log",
-        "title": "הצג יומן",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.back",
-        "title": "קראתי, אפשר לשאול",
-        "category": "Between the Lines",
-        "icon": "$(check)"
-      },
-      {
-        "command": "btl.explain",
-        "title": "הסבר לי בחזרה (רמה 3)",
-        "category": "Between the Lines"
-      },
-      {
-        "command": "btl.map",
-        "title": "המפה",
-        "category": "Between the Lines",
-        "icon": "$(list-flat)"
-      }
-    ],
-    "keybindings": [
-      {
-        "command": "btl.next",
-        "key": "ctrl+alt+l",
-        "mac": "cmd+alt+l"
-      }
-    ],
-    "menus": {
-      "view/title": [
-        {
-          "command": "btl.map",
-          "when": "view == btl.tree && btl.state == ready",
-          "group": "navigation@0"
-        },
-        {
-          "command": "btl.next",
-          "when": "view == btl.tree && btl.state == ready",
-          "group": "x"
-        },
-        {
-          "command": "btl.filter",
-          "when": "view == btl.tree && btl.state == ready",
-          "group": "navigation@2"
-        },
-        {
-          "command": "btl.refresh",
-          "when": "view == btl.tree",
-          "group": "navigation@3"
-        },
-        {
-          "command": "btl.config",
-          "when": "view == btl.tree && btl.state == ready",
-          "group": "x"
-        },
-        {
-          "command": "btl.doctor",
-          "when": "view == btl.tree",
-          "group": "x"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "btl.study",
-          "when": "viewItem =~ /^unit/",
-          "group": "inline"
-        },
-        {
-          "command": "btl.study",
-          "when": "viewItem =~ /^unit/",
-          "group": "1@1"
-        },
-        {
-          "command": "btl.explain",
-          "when": "viewItem =~ /^unit/",
-          "group": "1@3"
-        },
-        {
-          "command": "btl.ack",
-          "when": "viewItem =~ /^unit.*changed/",
-          "group": "1@2"
-        },
-        {
-          "command": "btl.markSeen",
-          "when": "viewItem =~ /^unit/",
-          "group": "2@1"
-        },
-        {
-          "command": "btl.markKnow",
-          "when": "viewItem =~ /^unit/",
-          "group": "2@2"
-        },
-        {
-          "command": "btl.note",
-          "when": "viewItem =~ /^unit.*note/",
-          "group": "3@1"
-        },
-        {
-          "command": "btl.weight",
-          "when": "viewItem =~ /^unit/",
-          "group": "4@1"
-        },
-        {
-          "command": "btl.weight",
-          "when": "viewItem == file",
-          "group": "4@1"
-        },
-        {
-          "command": "btl.map",
-          "when": "viewItem == file",
-          "group": "1@1"
-        }
-      ],
-      "commandPalette": [
-        {
-          "command": "btl.study",
-          "when": "false"
-        },
-        {
-          "command": "btl.markSeen",
-          "when": "false"
-        },
-        {
-          "command": "btl.markKnow",
-          "when": "false"
-        },
-        {
-          "command": "btl.ack",
-          "when": "false"
-        },
-        {
-          "command": "btl.note",
-          "when": "false"
-        },
-        {
-          "command": "btl.weight",
-          "when": "false"
-        },
-        {
-          "command": "btl.back",
-          "when": "btl.reading"
-        },
-        {
-          "command": "btl.explain",
-          "when": "false"
-        }
-      ],
-      "editor/title": [
-        {
-          "command": "btl.back",
-          "when": "btl.reading",
-          "group": "navigation@-9"
-        }
-      ]
-    },
-    "colors": [
-      {
-        "id": "betweenTheLines.mark",
-        "description": "המרקר: מה שכבר הבנת",
-        "defaults": {
-          "dark": "#E9BE2E",
-          "light": "#F2BE1A",
-          "highContrast": "#FFD700",
-          "highContrastLight": "#8A6100"
-        }
-      },
-      {
-        "id": "betweenTheLines.edit",
-        "description": "העיפרון הכחול: מה שהשתנה או דורש תיקון",
-        "defaults": {
-          "dark": "#62A8FF",
-          "light": "#1F6FD0",
-          "highContrast": "#6FC3FF",
-          "highContrastLight": "#0F4A85"
-        }
-      }
-    ]
   }
 }

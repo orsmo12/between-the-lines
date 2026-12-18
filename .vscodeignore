@@ -1,9 +1,0 @@
-**
-!package.json
-!README.md
-!THIRD_PARTY_NOTICES.txt
-!dist/extension.js
-!dist/*.wasm
-!media/*.svg
-!media/*.woff2
-!media/map.js

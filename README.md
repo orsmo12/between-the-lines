@@ -1,42 +1,50 @@
 # Between the Lines
 
-תוכנת מחשב שמראה את הפרויקט שלך כמוח: כל תא הוא פונקציה, קובץ או טבלה, כל קו הוא קשר שיש לו שורה בקוד, ומה שהבנת דולק.
+**Pay down your comprehension debt.** AI writes code faster than anyone can understand it. Between the Lines shows how much of your codebase you actually understand, and helps you close the gap.
 
-## להפעיל
-צריך Node.js 22 ומעלה ו-git. ב-Windows: לחיצה כפולה על `start.bat`. בכל מערכת אחרת: `npm install` ואז `npm start`.
-הפעם הראשונה מורידה את הרכיבים, וקריאת כל ההיסטוריה של הפרויקט רצה ברקע.
+![The project brain](docs/brain.png)
 
-## למה היא מחוברת
-- **הקבצים בתיקייה:** מאזינה לשינויים וסורקת רק מה שהשתנה. לא משנה את הקוד.
-- **git במחשב:** מתי כל חלק נולד ומתי השתנה.
-- **GitHub:** `git fetch` כל 5 דקות, עם ההתחברות של git שכבר קיימת אצלך. קוד נמשך רק בלחיצה, ורק אם אין התנגשות.
-- **Claude:** רק כשלוחצים על "לבקש מ-Claude להסביר", דרך הפקודה `claude` שמותקנת אצלך. עד 20 ביום.
+*A real project ([findjob](https://github.com/orsmo12/findjob): 722 functions and files, 2,032 connections) with sample progress data.*
 
-הלמידה נשמרת ב-`.between-the-lines/` בתוך הפרויקט, מוסתרת מ-git, עם גיבוי מחוץ לפרויקט.
+## What it does
 
-## מבנה
-`core/` סורק, קשרים, משקלים ושאלות. `desktop/` מנוע הסנכרון, החלון והמסך. `extension/` התוסף הישן ל-VS Code, מוקפא.
+- **Your project as a brain.** Every cell is a function, file or database table. Cells light up as you understand them.
+- **Every line is real.** A connection is drawn only if a specific line of code proves it, and you can see that file and line.
+- **Explanation first, then one question.** What it does, why it was built that way, and what the alternative was. A wrong answer does not light the cell.
+- **Live sync.** When the code changes, the cells you understood dim, and the new code moves to the front of the queue.
+- **Growth replay.** Watch the project grow, commit by commit, from its git history.
 
----
+## How it works
 
-## התוסף הישן (מוקפא)
+| Part | Responsibility |
+|---|---|
+| `core/` | Parses Python, JavaScript and TypeScript with tree-sitter, builds the connection graph, weighs each part, tracks understanding. No UI or Electron dependency |
+| `desktop/engine.ts` | Watches files, reads git history, checks GitHub, decides what to learn next |
+| `desktop/ui/` | The 3D brain: three.js, custom shaders, one state texture for all cells |
+| `test/` | Runs on Windows and Linux, including live file changes and pushes to a real git remote |
 
-### Between the Lines
+A few decisions worth reading:
 
-<div dir="rtl">
+- **Functions are compared by normalized body hash**, not by text, so formatting and comments never count as a change.
+- **Two sides that never call each other still connect.** A Python job that writes to a table and a web app that reads it are linked through that table.
+- **AI output is never trusted.** Explanations must match a schema, cite lines that exist, and have distinct answers, or they are thrown away.
+- **Your code stays on your machine** unless you ask Claude for an explanation. Your progress is kept out of git.
 
-Claude בונה את הקוד. Between the Lines בונה את ההבנה שלך שלו.
+## Run it
 
-התוסף סורק את הפרויקט במחשב שלך, מראה לכל קובץ ופונקציה כמה אתה מבין אותם, ובוחר מה ללמוד עכשיו. עד רמה 2 הבדיקות נוצרות מהקוד עצמו ומהיסטוריית ה-git, בלי לשלוח כלום החוצה.
+Needs Node.js 22+ and git.
 
-**התחלה:** פותחים תיקייה עם git, לוחצים על הסמל בסרגל הצד ואז "התחל כאן". אחר כך `Ctrl+Alt+L` בכל פעם שרוצים ללמוד.
+```
+npm install
+npm start
+```
 
-**איפה נשמר המידע:** בתיקייה `.between-the-lines` בתוך הפרויקט. היא מוסתרת מ-git, ולכן לא תתפרסם עם הקוד. עותק יומי נשמר מחוץ לפרויקט.
+On Windows you can double-click `start.bat`. Explanations by Claude are optional and use your own [Claude Code](https://code.claude.com/docs) login.
 
-**רמה 3:** אתה מסביר במילים שלך, ו-Claude בודק מול מחוון שננעל מראש. זה משתמש ב-`claude` שמותקן ומחובר אצלך, עם תקרה יומית ורק אחרי שאישרת. רק שם קוד יוצא מהמחשב.
+## Status
 
-**פיתוח:** `npm install --legacy-peer-deps`, ואז `npm test` ו-`npm run package`. כדי לכלול את בדיקת findjob: `FINDJOB=<נתיב> npm test`.
+Early version, in active development. The interface is in Hebrew. Next: explanations written by the agent while it builds, stronger checks of understanding, and React support.
 
-כל הזכויות שמורות. אין עדיין רישיון לשימוש חוזר, ולא מתקבלות תרומות קוד.
+Designed and directed by [Or Smolarchik](https://github.com/orsmo12), built with Claude Code.
 
-</div>
+All rights reserved. No license for reuse yet.

@@ -57,7 +57,8 @@ async function setup() {
     pings: () => pings,
     done: () => {
       e.stop();
-      rmSync(top, { recursive: true, force: true });
+      // Windows לא מוחק תיקייה ש-git עוד מסיים לקרוא. git שנתקע באמת עדיין ייכשל כאן
+      rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }

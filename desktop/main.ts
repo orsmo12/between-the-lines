@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { initParsers } from '../core/index';
 import { Engine } from './engine';
@@ -9,6 +9,11 @@ import { Engine } from './engine';
 if (process.env.BTL_DATA) app.setPath('userData', process.env.BTL_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
 protocol.registerSchemesAsPrivileged([{ scheme: 'btl', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
+// בגרסה הארוזה git מגיע עם התוכנה. אם יש git במחשב, הוא קודם
+const home = dirname(process.execPath), ownGit = join(home, 'git', 'cmd');
+if (existsSync(ownGit)) { const k = Object.keys(process.env).find(x => x.toUpperCase() === 'PATH') ?? 'PATH'; process.env[k] = `${process.env[k] ?? ''}${delimiter}${ownGit}`; }
+const bundled = () => { try { const d = join(home, 'projects'), p = readdirSync(d).find(x => existsSync(join(d, x, '.git'))); return p && join(d, p); } catch { return undefined; } };
 
 let win: BrowserWindow | undefined, engine: Engine | undefined;
 const file = () => join(app.getPath('userData'), 'settings.json');
@@ -25,7 +30,7 @@ async function open(root: string) {
 const on = (name: string, f: (...a: any[]) => unknown) => ipcMain.handle(name, (ev, ...a) => { if (!ev.senderFrame?.url.startsWith('btl://app/')) throw new Error('בקשה לא מוכרת'); return f(...a); });
 const need = () => { if (!engine) throw new Error('אין פרויקט פתוח.'); return engine; };
 
-on('load', async () => { if (engine) return engine.snapshot(); const p = process.env.BTL_PROJECT ?? settings().project; if (!p) return null; try { return await open(p); } catch (e) { log(String(e)); return null; } });
+on('load', async () => { if (engine) return engine.snapshot(); const p = process.env.BTL_PROJECT ?? settings().project ?? bundled(); if (!p) return null; try { return await open(p); } catch (e) { log(String(e)); return null; } });
 on('pick', async () => { const r = await dialog.showOpenDialog(win!, { title: 'בחירת פרויקט', properties: ['openDirectory'] }); return r.canceled ? null : open(r.filePaths[0]); });
 on('learn', (id: string, level: number, via: string) => need().learn(String(id), Math.min(3, Math.max(1, Math.trunc(level))) as 1 | 2 | 3, via === 'check' ? 'check' : 'self'));
 on('lesson', (id: string) => need().lesson(String(id), true));

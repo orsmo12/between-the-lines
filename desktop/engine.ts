@@ -7,8 +7,8 @@ import * as c from '../core/index';
 import { askClaude } from './claude';
 import { checkLesson, LESSON_V, lessonRequest, type Lesson } from './lesson';
 
-const QUIET = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
-const git = (cwd: string, ...args: string[]) => new Promise<string>((ok, no) => execFile('git', ['-c', 'core.quotepath=off', ...args], { cwd, env: QUIET, maxBuffer: 512 << 20, encoding: 'utf8', windowsHide: true, timeout: 120_000 }, (e, so) => e ? no(e) : ok(so)));
+const quiet = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' });
+const git = (cwd: string, ...args: string[]) => new Promise<string>((ok, no) => execFile('git', ['-c', 'core.quotepath=off', ...args], { cwd, env: quiet(), maxBuffer: 512 << 20, encoding: 'utf8', windowsHide: true, timeout: 120_000 }, (e, so) => e ? no(e) : ok(so)));
 const sha = (s: string) => createHash('sha1').update(s).digest('hex');
 const isFile = (u: c.Unit) => u.kind === 'file' || u.kind === 'opaque';
 const EMPTY: Growth = { head: '', key: '', days: [], birth: {}, last: {} };
@@ -28,7 +28,9 @@ export class Engine {
   sync: Sync = { at: '', last: null, branch: '', remote: 'none', behind: 0, watching: false, reading: false };
   constructor(readonly root: string, backupDir: string, private notify: (what: 'code' | 'status') => void = () => {}, private log: (m: string) => void = () => {}) { this.store = new c.Store(root, backupDir); this.scanner = new c.Scanner(root); }
 
-  static async check(root: string) { try { return (await git(root, 'rev-parse', '--show-toplevel')).trim(); } catch { throw new Error('זו לא תיקייה של פרויקט עם git.'); } }
+  static async check(root: string) {
+    // התיקייה שהמשתמש בחר, גם אם Windows רשם עליה בעלים אחר. תקף רק לתהליך הזה
+    Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: root.replaceAll('\\', '/') }); try { return (await git(root, 'rev-parse', '--show-toplevel')).trim(); } catch { throw new Error('זו לא תיקייה של פרויקט עם git.'); } }
   async open() {
     const findjob = existsSync(join(this.root, 'agent_core/agents/hunter.py')) && existsSync(join(this.root, 'prototype/src/app3.js'));
     const preset = findjob ? c.FINDJOB_CONFIG : c.DEFAULT_CONFIG;
@@ -122,7 +124,12 @@ export class Engine {
       for (const e of l) e.via === 'write' ? add(home(e.from), i, 'write', p.graph.units.get(e.from)!.file, e.row) : add(i, home(e.from), 'read', p.graph.units.get(e.from)!.file, e.row);
     }
     const from = new Date(Date.now() - 7 * 864e5), wk = c.localDay(from), week = g.days.findIndex(d => d >= wk);
-    return { name: basename(this.root), areas: list, nodes, edges, days: g.days.length ? g.days : [c.localDay()], week: week < 0 ? now : week, tours: [] as any[], sync: this.sync, layout: await this.store.readCache('layout.json') ?? {} };
+    return { name: basename(this.root), areas: list, nodes, edges, days: g.days.length ? g.days : [c.localDay()], week: week < 0 ? now : week, tours: await this.tours(nodes), sync: this.sync, layout: await this.store.readCache('layout.json') ?? {} };
+  }
+  /** מסלולים שמורים לפי מזהים. מסלול שאחת התחנות שלו נמחקה מהקוד לא מוצג */
+  private async tours(nodes: { id: string }[]) {
+    const at = new Map(nodes.map((n, i) => [n.id, i])), all = await readFile(join(this.store.dir, 'tours.json'), 'utf8').then(JSON.parse, () => []) as { q: string; s: string[]; r?: string[] }[];
+    return all.filter(t => t.s.every(id => at.has(id))).map(t => ({ q: t.q, s: t.s.map(id => at.get(id)!), ...(t.r?.every(id => at.has(id)) ? { r: t.r.map(id => at.get(id)!) } : {}) }));
   }
   saveLayout = (l: unknown) => this.store.writeCache('layout.json', l);
 

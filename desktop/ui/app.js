@@ -622,7 +622,7 @@ function panel() {
   if (at.n === null) {
     const xs = at.f ? N.filter((x) => x.f === at.f) : A[at.a].ids.map((i) => N[i]),
       s = score(xs);
-    const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${s ? `הבנת ${pct(s)}%` : 'עוד לא הבנת כאן כלום'}</p><p class="part"><b>${share(xs)}</b> מכל הפרויקט</p>`;
+    const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${s ? `הבנת ${pct(s)}%` : 'עוד לא התחלת כאן'}</p><p class="part"><b>${share(xs)}</b> מכל הפרויקט</p>`;
     if (at.f) {
       const h = xs.find((x) => !x.n);
       side.innerHTML = `<header>${close}<h1>${ltr(base(at.f))}</h1><p>${esc(sub(h ?? {}) || 'עוד אין תיאור לקובץ הזה.')}</p>${bar}</header><div id="body">${contents(at.f)}</div>`;
@@ -661,9 +661,9 @@ function panel() {
         : `<button class="go alt" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">${D.prep?.busy.includes(x.id) ? 'Claude כותב את ההסבר עכשיו.' : ''}</p>`
       : '<p class="soft">באב־הטיפוס יש הסבר מלא רק בחלק מהתאים.</p>';
     const state = x.ch
-      ? 'הקוד השתנה מאז שהבנת אותו, אז התא נחלש'
+      ? 'הקוד השתנה מאז שהבנת אותו, וכדאי לרענן'
       : x.no
-        ? 'ויתרת על החלק הזה'
+        ? 'בחרת לא ללמוד את החלק הזה'
         : due
           ? `${LV[x.v]}. הגיע הזמן לבדוק שוב`
           : `${LV[x.v]}${x.v >= 2 && x.due ? `. הבדיקה הבאה ${when(x.due)}` : ''}`;
@@ -688,7 +688,7 @@ function panel() {
       links: () => links,
     }[tab === 'test' ? 'why' : tab]();
     const more = live
-      ? `<div class="more"><button class="txt" data-edit>לפתוח בעורך</button>${x.v < 2 && !x.no ? '<button class="txt" data-read>קראתי, בלי בדיקה</button>' : ''}${x.v < 2 ? `<button class="txt" data-no>${x.no ? 'להחזיר ללמידה' : 'לוותר על זה'}</button>` : ''}</div>`
+      ? `<div class="more"><button class="txt" data-edit>לפתוח בעורך</button>${x.v < 2 && !x.no ? '<button class="txt" data-read>קראתי, בלי בדיקה</button>' : ''}${x.v < 2 ? `<button class="txt" data-no>${x.no ? 'להחזיר ללמידה' : 'לא ללמוד את זה'}</button>` : ''}</div>`
       : '';
     const main = due
       ? '<button class="go" data-test>מצא את הבאג</button>'
@@ -887,11 +887,11 @@ function decPanel(close) {
   const d = decOf(at.dec);
   if (!d) {
     const n = D.decisions.filter((x) => x.done).length;
-    side.innerHTML = `<header>${close}<h1>למה זה בנוי ככה?</h1><p class="soft">ההחלטות הגדולות בפרויקט, ומה שילמנו על כל אחת. ${n ? `הבנת ${n} מתוך ${D.decisions.length}.` : ''}</p></header><div id="body"><ul class="ls">${D.decisions.map((x) => `<li><button data-d="${esc(x.id)}"><span>${esc(x.title)}${x.why_known ? '' : '<small>הסיבה לא תועדה</small>'}</span><em>${x.done ? 'הבנת' : ''}</em></button></li>`).join('')}</ul></div>`;
+    side.innerHTML = `<header>${close}<h1>למה זה בנוי ככה?</h1><p class="soft">ההחלטות הגדולות בפרויקט, ומה שילמנו על כל אחת. ${n ? `הבנת ${n} מתוך ${D.decisions.length}.` : ''}</p></header><div id="body"><ul class="ls">${D.decisions.map((x) => `<li><button data-d="${esc(x.id)}"><span>${esc(x.title)}${x.why_known ? '' : '<small>שוחזר מההיסטוריה של הפרויקט</small>'}</span><em>${x.done ? 'הבנת' : ''}</em></button></li>`).join('')}</ul></div>`;
     return;
   }
   const parts = decHits().map((i) => N[i]);
-  side.innerHTML = `<header>${close}<h1>${esc(d.title)}</h1>${d.done ? '<p class="soft">כבר הבנת את ההחלטה הזו</p>' : ''}</header><div id="body"><p class="lead">${esc(d.answer)}</p><h2>${d.why_known ? 'הסיבה' : 'מה ידוע על הסיבה'}</h2><p>${esc(d.why)}</p><div class="ex"><h2>המחיר</h2><p>${esc(d.price)}</p></div><h2>מה היה אפשר אחרת</h2><p>${esc(d.alternative)}</p>${parts.length ? `<h2>איפה רואים את זה בקוד</h2><ul class="in tree">${parts.map((x) => `<li><div class="row" style="--c:${A[x.a].color}"><button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}<small>${x.t ? 'טבלה בענן' : esc(x.x?.t ?? sub(x))}</small></span></button></div></li>`).join('')}</ul>` : ''}<h2>איפה זה כתוב</h2>${d.sources.map((s) => `<blockquote><p dir="auto">${esc(s.quote)}</p><cite>${s.commit ? `commit ${ltr(s.commit)}` : ltr(s.file)}</cite></blockquote>`).join('')}</div>${live && !d.done ? (slipped.has(d.id) ? '<footer><p class="soft">השאלה תחזור בפעם הבאה שתפתח את התוכנה.</p></footer>' : '<footer><button class="go" data-dq>לבדוק שהבנתי</button></footer>') : ''}`;
+  side.innerHTML = `<header>${close}<h1>${esc(d.title)}</h1>${d.done ? '<p class="soft">כבר הבנת את ההחלטה הזו</p>' : ''}</header><div id="body"><p class="lead">${esc(d.answer)}</p><h2>${d.why_known ? 'הסיבה' : 'הסיבה, לפי ההיסטוריה'}</h2><p>${esc(d.why)}</p><div class="ex"><h2>המחיר</h2><p>${esc(d.price)}</p></div><h2>מה היה אפשר אחרת</h2><p>${esc(d.alternative)}</p>${parts.length ? `<h2>איפה רואים את זה בקוד</h2><ul class="in tree">${parts.map((x) => `<li><div class="row" style="--c:${A[x.a].color}"><button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}<small>${x.t ? 'טבלה בענן' : esc(x.x?.t ?? sub(x))}</small></span></button></div></li>`).join('')}</ul>` : ''}<h2>איפה זה כתוב</h2>${d.sources.map((s) => `<blockquote><p dir="auto">${esc(s.quote)}</p><cite>${s.file ? ltr(s.file) : ''}${s.commit ? ` commit ${ltr(s.commit)}` : ''}</cite></blockquote>`).join('')}</div>${live && !d.done ? (slipped.has(d.id) ? '<footer><p class="soft">השאלה תחזור בפעם הבאה שתפתח את התוכנה.</p></footer>' : '<footer><button class="go" data-dq>לבדוק שהבנתי</button></footer>') : ''}`;
 }
 async function decide(d, b) {
   const ok = +b.dataset.o === d.a;
@@ -925,7 +925,7 @@ function debtPanel(close) {
       .filter(Boolean)
       .slice(0, 2)
       .join(', ') || 'חשוב לפי המקום שלו בפרויקט';
-  side.innerHTML = `<header>${close}<h1>החוב שלי</h1><p class="soft">קוד שנכתב בשבילך ועוד לא הבנת. הכי יקר להשאיר פתוח: קוד חשוב שמשתנה הרבה.</p></header><div id="body"><dl class="sum"><div><dt>נבנו השבוע</dt><dd>${d.built}</dd></div><div><dt>מתוכם הבנת</dt><dd>${d.paid}</dd></div><div><dt>למדת השבוע</dt><dd>${d.learned}</dd></div></dl><h2>מה הכי דחוף</h2><ul class="ls">${rows.map(([y, t]) => `<li><button data-n="${esc(y.id)}"><span>${nm(y)}<small>${why(t)}</small></span><em>${y.x ? 'יש הסבר' : ''}</em></button></li>`).join('')}</ul>${d.waived ? `<p class="soft" style="margin-top:14px">ויתרת על ${parts(d.waived)}. הם לא נספרים כאן, וגם לא כמובנים.</p>` : ''}</div>`;
+  side.innerHTML = `<header>${close}<h1>החוב שלי</h1><p class="soft">קוד שנכתב בשבילך ומחכה שתכיר אותו. הכי כדאי להתחיל מקוד חשוב שמשתנה הרבה.</p></header><div id="body"><dl class="sum"><div><dt>נבנו השבוע</dt><dd>${d.built}</dd></div><div><dt>מתוכם הבנת</dt><dd>${d.paid}</dd></div><div><dt>למדת השבוע</dt><dd>${d.learned}</dd></div></dl><h2>מה הכי דחוף</h2><ul class="ls">${rows.map(([y, t]) => `<li><button data-n="${esc(y.id)}"><span>${nm(y)}<small>${why(t)}</small></span><em>${y.x ? 'יש הסבר' : ''}</em></button></li>`).join('')}</ul>${d.waived ? `<p class="soft" style="margin-top:14px">בחרת לא ללמוד ${parts(d.waived)}. הם לא נספרים כאן, וגם לא כמובנים.</p>` : ''}</div>`;
 }
 /* הבדיקה מחליפה את תוכן החלונית, כדי שההסבר לא יהיה מול העיניים */
 const stage = (html, foot = '') => {
@@ -1134,8 +1134,8 @@ async function answer(x, kind, ok, because = '', bug = null) {
   const more = ok
     ? `${d > 0.004 ? `הבנת עוד ${d.toFixed(2)}% מהפרויקט. ` : ''}${x.due ? `נבדוק שוב ${when(x.due)}${x.v === 2 ? ', הפעם עם "מצא את הבאג"' : ''}.` : ''}`
     : kind === 'review'
-      ? 'התא נחלש קצת. נחזור אליו מחר.'
-      : 'טעות היא הדרך הכי טובה לזכור. קרא שוב, ואז נסה שאלה נוספת.';
+      ? 'זה קורה. נחזור על זה מחר.'
+      : 'קרא שוב בנחת, ואז תגיע שאלה אחרת.';
   stage(
     `<p class="won${ok ? ' yes' : ''}">${head}</p>${bug ? `<p>השורה המקורית:</p><pre class="line">${esc(bug.was.trim())}</pre><p>מה ששתלנו:</p><pre class="line bad">${esc(bug.now.trim())}</pre>` : because ? `<p class="lead">${esc(because)}</p>` : ''}<p class="soft">${more}</p>`,
     ok || kind === 'review'
@@ -1523,7 +1523,7 @@ function setDay(x) {
     at.news && !live
       ? `${N.filter((y) => !y.t && y.m >= week).length} חלקים השתנו מאז ${he(days[week])}.`
       : live && D.debt && x >= days.length
-        ? `מהפרויקט כבר הבנת.\n${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}, ${D.debt.paid ? `הבנת ${D.debt.paid}` : 'ועוד לא הבנת אותם'}.` : 'השבוע לא נבנה קוד חדש.'}`
+        ? `מהפרויקט כבר הבנת.\n${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}, ${D.debt.paid ? `הבנת ${D.debt.paid}` : 'אפשר להתחיל מהם'}.` : 'השבוע לא נבנה קוד חדש.'}`
         : `מהפרויקט כבר הבנת.\n${((z) => (z === 1 ? 'חלק אחד' : `${z} חלקים`))(N.filter((y) => y.b <= x && y.v).length)} מתוך ${k}.`;
   if (!run && at.a === null) labels();
 }

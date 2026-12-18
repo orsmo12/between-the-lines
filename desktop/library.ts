@@ -21,7 +21,7 @@ export interface SourceFile {
   about?: string;
   parts: Record<string, Part>;
 }
-/** החלטה גדולה בפרויקט, עם ציטוט שמוכיח אותה. why_known=false: הסיבה לא כתובה בשום מקום */
+/** החלטה גדולה בפרויקט, עם ציטוט שמוכיח אותה. why_known=false: הסיבה שוחזרה מההיסטוריה ולא נכתבה במפורש */
 export interface Decision {
   id: string;
   title: string;

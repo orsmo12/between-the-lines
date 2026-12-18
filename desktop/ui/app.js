@@ -1,0 +1,279 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), ltr = s => `<bdi dir="ltr"><code>${esc(s)}</code></bdi>`;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const msg = x => String(x?.message ?? x).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+/* אותו מסך משמש את התוכנה ואת ההדגמה. בתוכנה הנתונים מגיעים מהמנוע, ובהדגמה מקובץ */
+const B = window.btl, live = !!B;
+let D = live ? await B.load() : await fetch('./brain.json').then(r => r.json()).catch(() => null);
+if (!D && live) D = await new Promise(ok => { $('#load').innerHTML = '<div><h1>איזה פרויקט נלמד?</h1><p class="soft">בוחרים תיקייה של פרויקט עם git. הקוד נשאר במחשב שלך.</p></div>'; const b = document.createElement('button'); b.className = 'go'; b.textContent = 'לבחור תיקייה'; const e = document.createElement('p'); e.setAttribute('role', 'alert'); b.onclick = async () => { b.disabled = true; e.textContent = 'סורק את הקוד...'; try { const d = await B.pick(); if (d) return ok(d); e.textContent = ''; } catch (x) { e.textContent = msg(x); } b.disabled = false; }; $('#load').firstChild.append(b, e); });
+if (!D) { $('#load').textContent = 'הנתונים לא נטענו. רענן את הדף.'; throw new Error('brain.json'); }
+$('#load').textContent = 'טוען את המוח...';
+const base = p => p.split('/').pop();
+let A, N, E, days, week, T, n;
+let seed = 7; const R = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+function data(next) {
+  D = next; ({ areas: A, nodes: N, edges: E, days, week, tours: T } = D); n = N.length;
+  N.forEach((x, i) => { x.i = i; x.up = []; x.down = []; x.ev = new Map(); });
+  E.forEach(([a, b, via, at]) => { N[a].down.push(b); N[b].up.push(a); N[a].ev.set(b, [via, at, 1]); if (!N[b].ev.has(a)) N[b].ev.set(a, [via, at, 0]); });
+  if (live) return;
+  /* רק בהדגמה: רמות הבנה מומצאות */
+  const bias = [.42, .5, .16, .3, .12, .26, .2, .05], fb = {};
+  N.forEach(x => { fb[x.f] ??= R() * .9 + .35; const r = R() / (bias[x.a] * fb[x.f] * 1.9); x.v = x.t || x.x ? 0 : r < .28 ? 3 : r < .62 ? 2 : r < 1 ? 1 : 0; });
+}
+data(D);
+const title = x => x.t ? `הטבלה ${x.n}` : x.x?.t ?? (x.n || (base(x.f))), sub = x => x.d ? x.d.replace(/^[\w./]+\.\w+\s*[—-]\s*/, '') : '';
+const score = (xs, t = days.length) => { let w = 0, m = 0; for (const x of xs) if (x.b <= t) { w += x.w; m += x.w * x.v / 4; } return w ? 100 * m / w : 0; };
+const nm = x => x.t ? `הטבלה ${ltr(x.n)}` : x.x ? esc(x.x.t) : ltr(x.n || base(x.f));
+const pct = v => v < 10 ? v.toFixed(1) : Math.round(v);
+
+/* מקום במוח: כל אזור נושאי יושב באזור שמתאים לו, ומקבל נפח לפי מספר החלקים שבו */
+const spot = [V(.42, .62, .25), V(-.5, .2, 1), V(-.45, .78, -.15), V(.4, .22, -1.02), V(.86, -.25, .28), V(-.5, -.12, -.1), V(.02, .02, .25), V(0, -.62, -.82)];
+function inside(p) { // שתי המיספרות עם חריץ, אונות רקה, ומוחון מאחור
+  const c = V(p.x / .6, (p.y + .62) / .3, (p.z + .8) / .4).length(); if (c < 1) return c > .35;
+  const gap = .035 + .1 * Math.max(0, p.y); if (Math.abs(p.x) < gap && p.y > -.1) return false;
+  const e = V(p.x / .98, (p.y - .16) / (p.y < .16 ? .58 : .86), p.z / 1.32).length(), t = V((Math.abs(p.x) - .62) / .36, (p.y + .3) / .27, (p.z - .22) / .68).length();
+  const fold = .035 * Math.sin(p.x * 13 + Math.sin(p.z * 9) * 2) * Math.sin(p.y * 12 + p.z * 7);
+  return (e + fold < 1 && (e > .62 || (e < .55 && Math.abs(p.x) < .5))) || t < 1;
+}
+let pos = [];
+const take = (pts, pool, groups) => { // חלוקה מאוזנת: כל קבוצה מקבלת את הנקודות הקרובות אליה, לפי הגודל שלה
+  const pairs = []; pool.forEach((p, i) => groups.forEach((g, j) => pairs.push([pts[p].distanceTo(g.c), i, j]))); pairs.sort((a, b) => a[0] - b[0]);
+  const used = new Set(), out = groups.map(() => []); for (const [, i, j] of pairs) if (!used.has(i) && out[j].length < groups[j].size) { used.add(i); out[j].push(pool[i]); } return out;
+};
+function layoutAll() {
+  const pts = []; while (pts.length < n) { let best, far = -1; for (let k = 0; k < 9; k++) { let p; do p = V(R() * 2.2 - 1.1, R() * 2.1 - 1, R() * 2.8 - 1.4); while (!inside(p)); let d = 9; for (const q of pts) d = Math.min(d, p.distanceToSquared(q)); if (d > far) { far = d; best = p; } } pts.push(best); }
+  pos = new Array(n);
+  take(pts, [...pts.keys()], A.map((_, a) => ({ c: spot[a], size: N.filter(x => x.a === a).length }))).forEach((pool, a) => {
+    if (!pool.length) return; const files = [...new Set(N.filter(x => x.a === a).map(x => x.f))].sort((p, q) => N.filter(x => x.f === q).length - N.filter(x => x.f === p).length), cs = [];
+    files.forEach(() => { let b = pool[0], far = -1; for (const p of pool) { const d = cs.length ? Math.min(...cs.map(c => c.distanceTo(pts[p]))) : -pts[p].distanceTo(spot[a]) + 9; if (d > far) { far = d; b = p; } } cs.push(pts[b]); });
+    take(pts, pool, files.map((f, i) => ({ c: cs[i], size: N.filter(x => x.f === f && x.a === a).length }))).forEach((ps, i) => N.filter(x => x.f === files[i] && x.a === a).forEach((x, k) => { pos[x.i] = pts[ps[k]].clone(); }));
+  });
+}
+/* תא שכבר יש לו מקום לא זז אף פעם. תא חדש נכנס למקום הפנוי הקרוב לקובץ שלו */
+function place(saved) {
+  const old = N.filter(x => saved[x.id]); if (old.length < n * .5) layoutAll();
+  else { pos = N.map(x => saved[x.id] ? V(...saved[x.id]) : null); const at = xs => { const ps = xs.map(x => pos[x.i]).filter(Boolean); return ps.length ? ps.reduce((s, p) => s.add(p), V(0, 0, 0)).divideScalar(ps.length) : null; };
+    N.forEach(x => { if (pos[x.i]) return; const c = at(N.filter(y => y.f === x.f && y.a === x.a)) ?? at(N.filter(y => y.a === x.a)) ?? spot[x.a], full = pos.filter(Boolean); let best, top = -1e9; for (let k = 0; k < 120; k++) { const p = c.clone().add(V(R() - .5, R() - .5, R() - .5).multiplyScalar(.2 + k * .006)); if (!inside(p)) continue; const s = Math.min(.07, ...full.map(q => q.distanceTo(p))) * 4 - p.distanceTo(c); if (s > top) { top = s; best = p; } } pos[x.i] = best ?? c.clone(); }); }
+  if (live) B.saveLayout(Object.fromEntries(N.map(x => [x.id, pos[x.i].toArray().map(v => +v.toFixed(4))])));
+}
+const mid = ids => ids.reduce((s, i) => s.add(pos[i]), V(0, 0, 0)).divideScalar(ids.length);
+const regions = () => A.forEach((a, i) => { a.ids = N.filter(x => x.a === i).map(x => x.i); a.c = a.ids.length ? mid(a.ids) : spot[i].clone(); a.rgb = new THREE.Color(a.color); });
+place(D.layout ?? {}); regions();
+
+/* תלת־ממד */
+let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, powerPreference: 'high-performance' }); } catch { $('#load').textContent = 'הדפדפן הזה לא תומך בתלת־ממד.'; throw new Error('webgl'); }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, 1, .01, 50); scene.background = new THREE.Color('#07090f');
+const ctl = new OrbitControls(cam, $('#gl')); Object.assign(ctl, { enableDamping: true, dampingFactor: .07, enablePan: false, minDistance: .25, maxDistance: 8, autoRotate: !calm, autoRotateSpeed: .35 });
+/* טבלה קטנה ב-GPU: לכל תא כמה הוא דולק, כמה הוא במוקד והבזק. שינוי מצב לא בונה כלום מחדש */
+let S, tex, goal; const U = { st: { value: null }, time: { value: 0 }, day: { value: days.length }, px: { value: 1 }, N: { value: n } };
+const GL = `uniform sampler2D st;uniform float time,day,px,N;vec4 S(float i){return texture2D(st,vec2((i+.5)/N,.5));}`;
+const mat = (v, f) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: GL + v, fragmentShader: f, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
+const geo = o => { const g = new THREE.BufferGeometry(); for (const k in o) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(o[k][0]), o[k][1])); return g; };
+const rgb = i => A[N[i].a].rgb, flat = xs => xs.flatMap(v => [v.x, v.y, v.z]);
+
+/* כל מה שמצויר נבנה מהקוד: תא = פונקציה, קובץ או טבלה. קו = קשר אחד שיש לו שורה בקוד */
+const arc = (a, b) => { const d = a.distanceTo(b); let h = Math.sin(a.x * 91.7 + b.y * 47.3 + a.z * 13.1) * 43758.5; const r = () => { h = Math.abs(Math.sin(h * 1.3 + 2.1) * 43758.5) % 1; return h - .5; }; return new THREE.QuadraticBezierCurve3(a, a.clone().lerp(b, .5).lerp(V(0, .02, 0), Math.min(.45, d * .22)).add(V(r(), r(), r()).multiplyScalar(d * .18)), b); };
+let world = null;
+function build() {
+  if (world) { scene.remove(world); world.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); tex.dispose(); } world = new THREE.Group(); scene.add(world);
+  S = new Float32Array(n * 4); goal = new Float32Array(n * 4); tex = new THREE.DataTexture(S, n, 1, THREE.RGBAFormat, THREE.FloatType); U.st.value = tex; U.N.value = n;
+  world.add(new THREE.Points(geo({ position: [flat(pos), 3], color: [N.flatMap((x, i) => rgb(i).toArray()), 3], inf: [N.flatMap(x => [x.i, x.b, x.t ? 2.1 : .55 + Math.sqrt(x.w) * 1.25, 0]), 4] }), mat(`
+attribute vec3 color;attribute vec4 inf;varying vec3 c;varying float a,l;
+void main(){vec4 s=S(inf.x);l=s.x;float born=smoothstep(0.,6.,day-inf.y+1.);float tw=.88+.12*sin(time*1.7+inf.x*2.4);
+ float me=smoothstep(.75,1.,s.w);c=mix(vec3(.24,.28,.35)+color*.26,color*1.25,max(smoothstep(0.,.35,l),me*.55))+vec3(1.)*s.z*.9+color*s.z;a=born*mix(.13,1.,s.y)*mix(.5,1.,max(l,me))*tw;
+ vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(px*inf.z*(.020+.012*l+.03*s.z+.05*me)*born/-m.z,1.5,150.);}`,
+`varying vec3 c;varying float a,l;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float core=smoothstep(.42,.28,r),halo=pow(1.-r,2.6);gl_FragColor=vec4(c*(core+halo*(.25+.6*l)),a*(core+halo*.7));}`)));
+  /* הסעיפים של התא הם תחילת הקשרים שלו, אחד לכל קשר. תא בלי קשרים נשאר נקודה */
+  { const P = [], C = [], I = [];
+    for (const [a, b] of E) for (const [i, q] of [[a, arc(pos[a], pos[b])], [b, arc(pos[a], pos[b])]]) {
+      const len = q.getLength(), reach = Math.min(.5, (.075 + .05 * Math.sqrt(N[i].w)) / len), m = 7, c = rgb(i), side = V(0, 0, 0).copy(q.getTangent(.5)).cross(V(.3, 1, .2)).normalize(), amp = Math.min(.009, len * .03);
+      const pt = s => { const u = reach * s / m, p = q.getPoint(i === a ? u : 1 - u); return p.addScaledVector(side, amp * Math.sin(s * 1.9 + a) * Math.sin(Math.PI * s / m)); };
+      for (let s = 0; s < m; s++) { P.push(...pt(s), ...pt(s + 1)); C.push(...c, ...c); const w = Math.max(N[a].b, N[b].b), z = Math.min(1, Math.sqrt(7 / (N[i].up.length + N[i].down.length))); I.push(i, w, z * (1 - s / m * .85), i, w, z * (1 - (s + 1) / m * .85)); } }
+    world.add(new THREE.LineSegments(geo({ position: [P, 3], color: [C, 3], inf: [I, 3] }), mat(`attribute vec3 color,inf;varying vec4 c;void main(){vec4 s=S(inf.x);float me=smoothstep(.75,1.,s.w);float born=smoothstep(0.,6.,day-inf.y+1.);c=vec4(mix(vec3(.26,.31,.4)+color*.3,color,max(smoothstep(0.,.35,s.x),me*.7))+s.z*.6,born*inf.z*mix(.07,1.,s.y)*mix(.26,.85,max(s.x,me)));gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, `varying vec4 c;void main(){gl_FragColor=c;}`)));
+  }
+  { const P = [], C = [], I = [], J = [], K = 14;
+    for (const [a, b] of E) { const q = arc(pos[a], pos[b]).getPoints(K), r = (a * 7.31 + b * 3.17) % 9; for (let s = 0; s < K; s++) for (const t of [s, s + 1]) { P.push(...q[t]); C.push(...rgb(a).clone().lerp(rgb(b), t / K)); I.push(a, b, t / K, r); J.push(Math.max(N[a].b, N[b].b)); } }
+    world.add(new THREE.LineSegments(geo({ position: [P, 3], color: [C, 3], inf: [I, 4], b: [J, 1] }), mat(`attribute vec3 color;attribute vec4 inf;attribute float b;varying vec3 c;varying float a,t,on;void main(){vec4 p=S(inf.x),q=S(inf.y);float f=min(p.y,q.y),l=min(p.x,q.x),w=min(p.w,q.w)*max(step(.9,p.w),step(.9,q.w));float born=smoothstep(0.,6.,day-b+1.);on=max(step(.2,l)*.5*f,w)*step(.99,born);t=inf.z*1.3-fract(time*.16+inf.w)*1.6+.15;c=mix(vec3(.34,.4,.5),color,max(smoothstep(0.,.3,l),w));a=born*max(mix(.008,.028+.11*l,f*f),w*.55);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  `varying vec3 c;varying float a,t,on;void main(){float s=exp(-t*t*900.)*on;gl_FragColor=vec4(c+s,a+s*.9);}`)));
+  }
+}
+build();
+const comp = new EffectComposer(renderer), bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 
+  .55, .42, .18); comp.addPass(new RenderPass(scene, cam)); comp.addPass(bloom); comp.addPass(new OutputPass());
+
+/* ניווט: כל המוח, אזור, קובץ, פונקציה */
+const at = { a: null, f: null, n: null, tour: null, stop: 0, news: false, hits: null }; let now = days.length, fly = null, shown = 0, flash = [], path3 = null;
+const idsOf = () => at.n !== null ? [at.n] : at.f ? N.filter(x => x.f === at.f).map(x => x.i) : at.a !== null ? A[at.a].ids : null;
+function light() {
+  const ids = idsOf(), set = at.hits ? new Set(at.hits) : at.tour !== null ? new Set([...T[at.tour].s, ...via]) : at.news ? new Set(N.filter(x => !x.t && x.m >= week).map(x => x.i)) : ids && new Set(ids), near = at.n !== null && at.tour === null ? new Set([...N[at.n].up, ...N[at.n].down]) : null;
+  N.forEach((x, i) => { const on = !set || set.has(i); goal[i * 4] = x.t ? .5 : at.news && on ? Math.max(.5, x.v / 4) : x.v / 4; goal[i * 4 + 1] = on ? 1 : near?.has(i) ? .8 : near ? .04 : .07; goal[i * 4 + 3] = near ? (i === at.n ? 1 : near.has(i) ? .5 : 0) : 0; });
+}
+const near = i => [...new Set([...N[i].up, ...N[i].down])].sort((a, b) => pos[a].distanceTo(pos[i]) - pos[b].distanceTo(pos[i]));
+function view(ids, tight) {
+  const c = ids ? mid(ids) : V(0, .04, 0), r = tight ? (at.tour !== null && !at.deep ? .62 : Math.min(.6, Math.max(.3, ...near(ids[0]).slice(0, 4).map(i => pos[i].distanceTo(c))))) : ids ? Math.max(.3, ...ids.map(i => pos[i].distanceTo(c))) : 1.17, out = ids && c.length() > .1 ? c.clone().normalize() : V(.82, .22, .62);
+  const dir = ids ? cam.position.clone().sub(ctl.target).normalize().lerp(out, .6).normalize() : V(.86, .2, .5).normalize(), slim = innerWidth < 860;
+  const free = slim ? Math.min(1, innerWidth / (innerHeight * (side.hidden ? 1 : .46))) : Math.min(1, (innerWidth - (side.hidden ? 0 : 480)) / innerHeight);
+  fly = { t: 0, p0: cam.position.clone(), c0: ctl.target.clone(), c1: c, p1: c.clone().addScaledVector(dir, r * 3.15 / Math.max(.42, free) * (slim && !side.hidden ? 1.7 : 1)) }; if (calm) fly.t = 1;
+}
+const side = $('#side');
+function go(next, keep) { Object.assign(at, { a: null, f: null, n: null, hits: null, news: false }, keep ? {} : { tour: null }, next); if (at.n !== null) { at.f = N[at.n].f || null; at.a = N[at.n].a; } else if (at.f) at.a = N.find(x => x.f === at.f).a; ctl.autoRotate = !calm && at.a === null && at.tour === null; quiz = null; panel(); crumbs(); drawTour(); light(); frameIt(); labels(); $('#new').setAttribute('aria-pressed', at.news); }
+const frameIt = () => at.tour !== null && !at.deep ? view([...new Set([...T[at.tour].s, ...via])]) : view(idsOf(), at.n !== null);
+function crumbs() {
+  const p = $('#path'); p.replaceChildren(); if (at.a === null) return; const add = (t, f) => { if (p.children.length) p.append('/'); const b = document.createElement(f ? 'button' : 'span'); b.textContent = t; if (f) b.onclick = f; p.append(b); };
+  add('כל המוח', () => go({})); add(A[at.a].name, at.f && (() => go({ a: at.a }))); if (at.f) add(base(at.f), at.n !== null && (() => go({ f: at.f }))); else if (at.n !== null) add(N[at.n].n);
+}
+
+/* החלונית: הרעיון, הסיבה, החלופה, השורות. ורק בסוף שאלה אחת */
+const LV = ['עוד לא הכרת', 'ראית', 'מבין מה זה עושה', 'מבין למה', 'יכול לשנות']; let quiz = null;
+function panel() {
+  const open = at.a !== null && !(at.tour !== null && !at.deep); side.hidden = !open; document.body.classList.toggle('open', open); if (!open) return;
+  side.style.setProperty('--hue', A[at.a].color); side.scrollTop = 0; const close = '<button id="x" aria-label="חזרה רמה אחת">×</button>';
+  const rows = xs => `<ul class="ls">${xs.map(x => `<li><button data-n="${x.i}"><span>${nm(x)}</span><em>${x.t ? 'טבלה' : x.ch ? 'השתנה' : LV[x.v]}</em></button></li>`).join('')}</ul>`;
+  if (at.n === null) {
+    const xs = at.f ? N.filter(x => x.f === at.f) : A[at.a].ids.map(i => N[i]), s = score(xs);
+    const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${pct(s)}% דולק אצלך</p>`;
+    if (at.f) { const h = xs.find(x => !x.n), fs = xs.filter(x => x !== h).sort((a, b) => !!b.x - !!a.x || b.w - a.w); side.innerHTML = `${close}<h1>${ltr(base(at.f))}</h1><p>${esc(sub(h ?? {}) || 'עוד אין תיאור לקובץ הזה.')}</p>${bar}<h2>מה יש בפנים</h2>${rows(fs.slice(0, 40))}`; }
+    else { const fs = [...new Set(xs.filter(x => !x.t).map(x => x.f))].map(f => { const q = xs.filter(x => x.f === f); return { f, s: score(q), w: q.reduce((z, x) => z + x.w, 0) }; }).sort((a, b) => b.w - a.w); side.innerHTML = `${close}<h1>${esc(A[at.a].name)}</h1><p>${esc(A[at.a].text)}</p>${bar}${A[at.a].brain ? `<p class="soft">במוח: ${esc(A[at.a].brain)}</p>` : ''}<h2>הקבצים, מהחשוב ביותר</h2><ul class="ls">${fs.map(x => `<li><button data-f="${esc(x.f)}"><span>${ltr(base(x.f))}</span><em>${pct(x.s)}%</em></button></li>`).join('')}</ul>`; }
+  } else {
+    const x = N[at.n], k = x.x, L = x.k ? x.k.split('\n') : [];
+    const src = L.length ? `<div class="src" role="group" aria-label="הקוד">${L.map((t, i) => { const e = k?.lines[i], b = `<u>${x.l + i}</u><span>${esc(t) || ' '}</span>`; return e ? `<button data-l="${i}">${b}</button>` : `<div>${b}</div>`; }).join('')}${x.more ? `<div><u></u><span class="soft">+${x.more}</span></div>` : ''}</div>` : '';
+    const rel = (i, out) => { const [v, w] = x.ev.get(i); return `<li><button data-n="${i}"><span>${nm(N[i])}<small>${esc(VIA[v]?.[out ? 0 : 1] ?? VIA.call[out ? 0 : 1])} <bdi dir="ltr">${esc(base(w))}</bdi></small></span><em>${N[i].t ? '' : LV[N[i].v]}</em></button></li>`; };
+    const sec = (h, xs, out) => xs.length ? `<h2>${h}</h2><ul class="ls">${xs.sort((a, b) => N[b].w - N[a].w).slice(0, 12).map(i => rel(i, out)).join('')}</ul>${xs.length > 12 ? `<p class="soft">ועוד ${xs.length - 12}</p>` : ''}` : '';
+    const links = sec(x.t ? 'מי קורא מכאן' : 'נעזר ב', [...x.down], 1) + sec(x.t ? 'מי כותב לכאן' : 'משתמשים בו', [...x.up].filter(i => !x.down.includes(i)), 0);
+    if (x.t) return side.innerHTML = `${close}<h1>${nm(x)}</h1><p>כאן נשמר מידע בענן. חלקים שלא קוראים זה לזה ישירות נפגשים דרך הטבלה הזו.</p>${links}`;
+    const ask = live ? `<button class="go" data-ask>לבקש מ-Claude להסביר</button><p id="askmsg" role="status" class="soft">משתמש במנוי Claude שמחובר במחשב שלך.</p>` : '<p class="soft">ההסבר המלא ייכתב כשתיכנס לכאן בפעם הראשונה. באב־הטיפוס הוא קיים רק בחלקים של שני המסלולים.</p>';
+    side.innerHTML = `${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[0, 1, 2, 3].map(i => `<i class="${i < x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${LV[x.v]}${x.ch ? '. הקוד השתנה מאז שהבנת אותו, אז התא נחלש.' : ''}</p>
+     ${k ? `<h2>הרעיון</h2><p>${esc(k.idea)}</p><h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>` : `<h2>מה כתוב בקוד</h2><p>${esc(sub(x) || 'אין כאן הערה.')}</p>${ask}`}
+     ${src ? `<h2>הקוד</h2>${src}${k && Object.keys(k.lines).length ? '<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>' : ''}` : ''}${live ? '<button class="txt" data-edit>לפתוח בעורך</button>' : ''}
+     ${k?.src ? `<p class="soft">מבוסס על: ${esc(k.src)}</p>` : ''}<div id="quiz">${k ? x.v < 3 ? '<button class="go" data-q>להדליק את התא</button>' : '' : x.v < 2 ? `${live ? '<button class="go alt" data-free>שאלה מהירה מהקוד</button>' : ''}<button class="go alt" data-self>הבנתי את זה</button>` : ''}</div>
+     ${links}`;
+  }
+}
+const VIA = { call: ['נקרא בשורה', 'קורא לו בשורה'], value: ['מוזכר בשורה', 'מזכיר אותו בשורה'], pass: ['מועבר הלאה בשורה', 'מעביר אותו בשורה'], string: ['נקרא מכפתור, שורה', 'מפעיל אותו מכפתור, שורה'], api: ['פנייה לשרת בשורה', 'פונה אליו בשורה'], write: ['כותב לטבלה בשורה', 'כותב לכאן בשורה'], read: ['קורא מהטבלה בשורה', 'מקבל מהטבלה בשורה'] };
+const showQ = (x, q, lv) => { quiz = { ...q, lv }; $('#quiz').innerHTML = `<h2>שאלה אחת</h2><p>${esc(q.q)}</p>${q.o.map((o, i) => `<button class="opt" data-o="${i}">${esc(o)}</button>`).join('')}`; $('#quiz').scrollIntoView({ block: 'end', behavior: calm ? 'auto' : 'smooth' }); };
+let asking = null;
+async function askLesson(x) {
+  if (asking) return; asking = x.id; const b = side.querySelector('[data-ask]'), say = t => { const m = $('#askmsg'); if (m && N[at.n]?.id === x.id) m.textContent = t; }; b.disabled = true; say('Claude קורא את הקוד. זה לוקח בערך חצי דקה.');
+  try { const l = await B.lesson(x.id); const y = N.find(z => z.id === x.id); if (y) { y.x = l; if (at.n === y.i) panel(); } } catch (e) { say(msg(e)); const c = side.querySelector('[data-ask]'); if (c) c.disabled = false; } asking = null;
+}
+side.onclick = e => {
+  const b = e.target.closest('button'); if (!b) return; const x = N[at.n];
+  if (b.id === 'x') return at.tour !== null ? (at.deep = false, go({ n: at.n }, true)) : at.n !== null ? go(at.f ? { f: at.f } : { a: at.a }) : at.f ? go({ a: at.a }) : go({});
+  if (b.dataset.n) return go({ n: +b.dataset.n }); if (b.dataset.f) return go({ f: b.dataset.f });
+  if (b.dataset.l) { side.querySelectorAll('.src .on').forEach(y => y.classList.remove('on')); b.classList.add('on'); $('#why').textContent = x.x.lines[b.dataset.l]; $('#why').className = ''; return; }
+  if ('q' in b.dataset) return showQ(x, x.x, 3);
+  if ('ask' in b.dataset) return askLesson(x);
+  if ('edit' in b.dataset) return B.edit(x.id);
+  if ('free' in b.dataset) return B.question(x.id, tries[x.id] = (tries[x.id] ?? -1) + 1).then(q => q ? showQ(x, { q: q.text, o: q.options, a: q.answer, because: q.why }, 2) : (b.textContent = 'אין שאלה טובה לחלק הזה', b.disabled = true));
+  if (b.dataset.o) { if (+b.dataset.o !== quiz.a) { // ניחוש לא מדליק תא
+      b.classList.add('no'); side.querySelectorAll('.opt').forEach(o => { o.disabled = true; if (+o.dataset.o === quiz.a) o.classList.add('yes'); }); const p = document.createElement('p'); p.setAttribute('role', 'status'); p.textContent = `${quiz.because ? quiz.because + '. ' : ''}התא עוד לא נדלק.`.replace('..', '.'); p.style.marginTop = '14px';
+      $('#quiz').append(p, mk(quiz.lv === 2 ? 'שאלה אחרת' : 'לנסות שוב אחרי קריאה', () => quiz.lv === 2 ? B.question(x.id, tries[x.id] = (tries[x.id] ?? 0) + 1).then(q => q && showQ(x, { q: q.text, o: q.options, a: q.answer, because: q.why }, 2)) : panel(), true)); return p.scrollIntoView({ block: 'nearest' });
+    } b.classList.add('yes'); const { lv, because } = quiz; side.querySelectorAll('.opt').forEach(o => o.disabled = true); return setTimeout(() => learn(x, lv, because, 'check'), calm ? 0 : 450); }
+  if ('self' in b.dataset) learn(x, 2, '', 'self');
+};
+const tries = {};
+async function learn(x, v, because, how) { if (live) try { v = await B.learn(x.id, v, how); x = N.find(y => y.id === x.id) ?? x; x.ch = false; } catch (e) { const p = document.createElement('p'); p.setAttribute('role', 'alert'); p.textContent = msg(e); return side.append(p); } const was = score(N); x.v = Math.max(x.v, v); setDay(now); flash.push({ i: x.i, t: 0 }, ...[...x.up, ...x.down].map(i => ({ i, t: -.35, k: .45 }))); light(); const y = side.scrollTop; panel(); const d = score(N) - was, p = document.createElement('p'); p.innerHTML = `<b>התא נדלק.</b> עוד ${d.toFixed(2)}% מהפרויקט אצלך.${because ? `<br>${esc(because)}` : ''}`; p.style.marginTop = '18px'; const q = side.querySelector('#quiz'); q ? q.replaceChildren(p, ...(at.tour !== null ? [mk('להמשיך במסלול', () => { at.deep = false; step(1); })] : [])) : side.append(p); side.scrollTop = y; labels(); }
+const mk = (t, f, alt) => { const b = document.createElement('button'); b.className = 'go' + (alt ? ' alt' : ''); b.textContent = t; b.onclick = f; return b; };
+
+/* מסלול: שאלה אחת שעוברת בין תאים, לפי הסדר שבו הקוד רץ. האור הולך רק על קשרים אמיתיים, גם אם צריך לעבור דרך תא ביניים */
+function route(a, b) { const from = new Map([[a, -1]]), todo = [a]; while (todo.length && !from.has(b)) { const i = todo.shift(); for (const k of [...N[i].down, ...N[i].up]) if (!from.has(k)) { from.set(k, i); todo.push(k); } } if (!from.has(b)) return null; const out = []; for (let i = b; i >= 0; i = from.get(i)) out.unshift(i); return out; }
+let via = [];
+function startTour(k) {
+  at.tour = k; at.stop = 0; at.deep = false; if (path3) scene.remove(path3); path3 = new THREE.Group(); via = []; const s = T[k].s, r = T[k].r ?? s, legs = []; r.slice(1).forEach((b, i) => { const w = route(r[i], b); w?.slice(1).forEach((y, z) => legs.push([w[z], y])); if (w) via.push(...w); });
+  const m = u => new THREE.ShaderMaterial({ uniforms: { ...U, at: { value: u }, all: { value: legs.length } }, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float time,at,all;varying float u;void main(){float g=(at+u)/all,s=0.;for(int i=0;i<3;i++){float d=(g-fract(time*.05+float(i)/3.))*all;s+=exp(-d*d*22.);}gl_FragColor=vec4(vec3(.85,.9,1.)*(.2+s*1.7),1.);}' });
+  legs.forEach(([a, b], i) => { const real = N[a].down.includes(b), q = real ? arc(pos[a], pos[b]) : arc(pos[b], pos[a]); const c = real ? q : new THREE.QuadraticBezierCurve3(q.v2, q.v1, q.v0); path3.add(new THREE.Mesh(new THREE.TubeGeometry(c, 40, .0016, 6), m(i))); }); scene.add(path3); go({ n: s[0] }, true);
+}
+function step(d) { const s = T[at.tour].s; at.stop += d; if (at.stop >= s.length) { scene.remove(path3); path3 = null; return go({}); } go({ n: s[at.stop] }, true); }
+function drawTour() {
+  const b = $('#tour'); if (at.n !== null) b.style.setProperty('--hue', A[N[at.n].a].color); if (at.tour === null && path3) { scene.remove(path3); path3 = null; } b.hidden = at.tour === null || at.deep; $('#time').hidden = !b.hidden || innerWidth < 860 && !side.hidden; if (b.hidden) return; const s = T[at.tour].s, x = N[s[at.stop]], last = at.stop === s.length - 1;
+  b.innerHTML = `<p class="soft">${esc(T[at.tour].q)} תחנה ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${esc(x.x?.idea ?? sub(x))}</p>`;
+  b.append(mk(last ? 'לסיים' : 'לתחנה הבאה', () => step(1)), mk('להיכנס לעומק', () => { at.deep = true; go({ n: s[at.stop] }, true); }, true)); if (at.stop) b.append(mk('אחורה', () => step(-1), true));
+}
+
+/* שאלות וחיפוש */
+const q = $('#q'), sug = $('#sug');
+function suggest() {
+  const t = q.value.trim().toLowerCase(), hit = t ? N.filter(x => (title(x) + ' ' + x.n + ' ' + x.d + ' ' + x.f).toLowerCase().includes(t)).sort((a, b) => !!b.x - !!a.x || b.w - a.w) : [];
+  const li = (h, f) => { const l = document.createElement('li'), b = document.createElement('button'); b.innerHTML = h; b.onclick = () => { sug.hidden = true; q.value = ''; f(); }; l.append(b); return l; };
+  sug.replaceChildren(...T.map((x, i) => [x.q, () => startTour(i)]).filter(x => !t || x[0].includes(q.value.trim())).map(x => li(esc(x[0]) + '<small>מסלול מודרך בתוך הקוד</small>', x[1])), ...hit.slice(0, 7).map(x => li(`${nm(x)}<small>${esc(A[x.a].name)}${x.f ? ', ' + esc(base(x.f)) : ''}</small>`, () => go({ n: x.i }))));
+  if (!sug.children.length) { const l = document.createElement('li'); l.textContent = 'לא מצאתי. נסה מילה אחרת.'; l.style.padding = '10px 14px'; sug.append(l); } sug.hidden = false; at.hits = hit.length ? hit.map(x => x.i) : null; light();
+}
+q.oninput = q.onfocus = suggest; addEventListener('pointerdown', e => { if (!$('#ask').contains(e.target) && !sug.hidden) { sug.hidden = true; at.hits = null; light(); } });
+q.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { q.blur(); sug.querySelector('button')?.click(); } };
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!sug.hidden) { sug.hidden = true; at.hits = null; q.blur(); return light(); } if (at.tour !== null) return go({}); if (at.a !== null) $('#x')?.click(); });
+
+/* תוויות */
+let lbs = []; const box = $('#labels');
+function labels() {
+  box.replaceChildren(); lbs = []; const add = (p, html, f, c, cls = '') => { const b = document.createElement('button'); b.className = 'lb ' + cls; b.style.setProperty('--c', c); b.innerHTML = html; b.onclick = f; box.append(b); lbs.push({ b, p }); };
+  if (at.tour !== null && !at.deep) { T[at.tour].s.forEach((i, k) => add(pos[i], k === at.stop ? '' : `${k + 1}. ${nm(N[i])}`, () => { at.stop = k; step(0); }, A[N[i].a].color, 'n')); return [...new Set(via)].filter(i => !T[at.tour].s.includes(i)).forEach(i => add(pos[i], `<span class="soft">דרך ${nm(N[i])}</span>`, () => {}, '#a3adbd', 'n')); } if (at.news) return;
+  if (at.a === null) A.forEach((a, i) => add(a.c.clone().multiplyScalar(i === 6 || i === 5 ? 1 : 1.3), `<b>${esc(a.name)}</b><span>${pct(score(a.ids.map(j => N[j]), now))}%</span>`, () => go({ a: i }), a.color));
+  else if (at.n !== null) near(at.n).slice(0, 6).forEach(i => add(pos[i], nm(N[i]), () => go({ n: i }), A[N[i].a].color, 'n'));
+  else if (!at.f) { const fs = [...new Set(A[at.a].ids.filter(i => !N[i].t).map(i => N[i].f))].map(f => [f, N.filter(x => x.f === f).map(x => x.i)]).sort((a, b) => b[1].length - a[1].length).slice(0, 7); fs.forEach(([f, ids]) => add(mid(ids), `<b>${ltr(base(f))}</b>`, () => go({ f }), A[at.a].color)); }
+  else N.filter(x => x.f === at.f && x.n).sort((a, b) => !!b.x - !!a.x || b.w - a.w).slice(0, 9).forEach(x => add(pos[x.i], x.x ? esc(x.x.t) : ltr(x.n), () => go({ n: x.i }), A[x.a].color, 'n'));
+}
+const v = V(0, 0, 0), proj = p => { v.copy(p).project(cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, v.z]; };
+function placeLabels() { // תווית שמתנגשת באחרת, או יוצאת מהאזור הפנוי, נעלמת
+  const used = [], slim = innerWidth < 860, L = !side.hidden && !slim ? 470 : 6, B = innerHeight - (slim && !side.hidden ? innerHeight * .54 : 100);
+  for (const l of lbs) { const [x, y, z] = proj(l.p), w = l.w ??= l.b.offsetWidth, h = l.h ??= l.b.offsetHeight, X = Math.min(innerWidth - w - 8, Math.max(L, x - w / 2)), Y0 = y + (l.b.classList.contains('n') ? 10 : -h / 2); let Y = Y0, bad = true;
+    const at0 = l.o ?? 0; for (const o of [at0, 0, -h - 4, h + 4, -2 * h - 8, 2 * h + 8, -3 * h, 3 * h]) { Y = Y0 + o; bad = z > 1 || (l.b.classList.contains('n') && (x < L || x > innerWidth - 10)) || Y < 70 || Y + h > B || (Y < 190 && X + w > innerWidth - 290 && !slim) || used.some(r => X < r[0] + r[2] + 8 && X + w + 8 > r[0] && Y < r[1] + r[3] + 4 && Y + h + 4 > r[1]); if (!bad) { l.o = o; break; } }
+    l.b.style.opacity = bad ? 0 : 1; l.b.style.pointerEvents = bad ? 'none' : ''; l.b.style.transform = `translate(${X}px,${Y}px)`; if (!bad) used.push([X, Y, w, h]); }
+}
+
+/* עכבר */
+const tip = $('#tip'); let down = null, over = -1;
+function pick(x, y) { let b = -1, d = 22; const ids = at.n !== null ? [at.n, ...N[at.n].up, ...N[at.n].down] : idsOf() ?? N.keys(); for (const i of ids) { if (N[i].b > now) continue; const [a, c, z] = proj(pos[i]); if (z > 1) continue; const r = Math.hypot(a - x, c - y) + cam.position.distanceTo(pos[i]) * 1.5; if (r < d) { d = r; b = i; } } return b; }
+const gl = $('#gl');
+gl.onpointerdown = e => { down = [e.clientX, e.clientY]; ctl.autoRotate = false; fly = null; };
+gl.onpointermove = e => { if (e.buttons || e.pointerType === 'touch') return tip.hidden = true; over = pick(e.clientX, e.clientY); tip.hidden = over < 0; gl.style.cursor = over < 0 ? '' : 'pointer'; if (over < 0) return; const x = N[over]; tip.innerHTML = (at.a === null ? `<b>${esc(A[x.a].name)}</b><br>` : '') + nm(x); tip.style.transform = `translate(${Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 16)}px,${Math.max(8, e.clientY - 46)}px)`; };
+gl.onpointerleave = () => { tip.hidden = true; };
+gl.onclick = e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return; const i = pick(e.clientX, e.clientY); tip.hidden = true; if (i < 0) return; at.a === null ? go({ a: N[i].a }) : !at.f && !N[i].t ? go({ f: N[i].f }) : go({ n: i }); };
+
+/* זמן */
+const t = $('#t'); t.max = days.length; t.value = days.length; let run = false; const he = d => new Date(d + 'T12:00').toLocaleDateString('he-IL', { day: 'numeric', month: 'long' });
+$('#new').textContent = 'מה השתנה השבוע'; $('#new').onclick = () => at.news ? go({}) : go({ news: true });
+function setDay(x) { now = x; U.day.value = x >= days.length ? days.length + 9 : x; t.value = x; const k = N.filter(y => !y.t && y.b <= x).length; $('#day').textContent = he(days[Math.min(days.length - 1, Math.floor(x))]); $('#built').textContent = at.news ? `${N.filter(y => !y.t && y.m >= week).length} חלקים השתנו מאז ${he(days[week])}.` : `מהפרויקט דולק אצלך.\n${(z => z === 1 ? 'תא אחד דולק' : `${z} תאים דולקים`)(N.filter(y => y.b <= x && y.v).length)} מתוך ${k}.`; if (!run && at.a === null) labels(); }
+t.oninput = () => { run = false; icon(); setDay(+t.value); }; const icon = () => { $('#pi').setAttribute('d', run ? 'M4 2h4v16H4zM12 2h4v16h-4z' : 'M5 2l13 8-13 8z'); $('#play').setAttribute('aria-label', run ? 'לעצור' : 'להריץ את הצמיחה של הפרויקט'); };
+$('#play').onclick = () => { run = !run; if (run && now >= days.length) { if (at.a !== null || at.news) go({}); setDay(0); } icon(); };
+
+function size() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); comp.setPixelRatio(renderer.getPixelRatio()); comp.setSize(w, h); cam.aspect = w / h; U.px.value = h * renderer.getPixelRatio() * 1.45; lbs.forEach(l => l.w = l.h = undefined); drawTour(); cam.updateProjectionMatrix(); }
+addEventListener('resize', () => { size(); frameIt(); });
+let off = 0, offy = 0, last = performance.now();
+function frame(ms) {
+  const dt = Math.min(.06, (ms - last) / 1000); last = ms; if (!calm) U.time.value += dt;
+  if (fly) { fly.t = Math.min(1, fly.t + dt / 1.25); const k = fly.t < .5 ? 4 * fly.t ** 3 : 1 - (2 - 2 * fly.t) ** 3 / 2; cam.position.lerpVectors(fly.p0, fly.p1, k); ctl.target.lerpVectors(fly.c0, fly.c1, k); if (fly.t === 1) fly = null; }
+  const slim = innerWidth < 860, ox = side.hidden || slim ? 0 : -235, oy = side.hidden || !slim ? (at.tour !== null && !at.deep && slim ? innerHeight * .12 : 0) : innerHeight * .25, e = calm ? 1 : 1 - Math.exp(-dt * 6); off += (ox - off) * e; offy += (oy - offy) * e; cam.setViewOffset(innerWidth, innerHeight, off, offy, innerWidth, innerHeight);
+  for (let i = 0; i < S.length; i++) if (i % 4 !== 2) S[i] += (goal[i] - S[i]) * (calm ? 1 : 1 - Math.exp(-dt * 5));
+  for (let i = 0; i < n; i++) S[i * 4 + 2] = 0; flash = flash.filter(f => (f.t += dt) < 1.6); for (const f of flash) if (f.t > 0) S[f.i * 4 + 2] = Math.max(S[f.i * 4 + 2], (f.k ?? 1) * Math.exp(-f.t * 2.6)); tex.needsUpdate = true;
+  if (run) { const x = now + dt * 17; if (x >= days.length) { run = false; icon(); setDay(days.length); } else setDay(x); }
+  const s = score(N, now); shown += (s - shown) * (calm ? 1 : 1 - Math.exp(-dt * 4)); const h = `${(Math.abs(s - shown) < .004 ? s : shown).toFixed(1)}<small>%</small>`; if ($('#pct').innerHTML !== h) $('#pct').innerHTML = h;
+  ctl.update(); cam.updateMatrixWorld(); placeLabels(); comp.render();
+}
+/* סנכרון חי: הקוד השתנה בדיסק. תאים שכבר קיימים נשארים במקום, ומה שהשתנה מהבהב */
+const he2 = s => new Date(s).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+function status() {
+  if (!live) return; const s = D.sync, b = $('#sync'); b.replaceChildren(); const add = (t, f) => { const x = document.createElement(f ? 'button' : 'span'); x.textContent = t; if (f) x.onclick = f; b.append(x); return x; };
+  add(`${D.name}${s.branch && s.branch !== 'HEAD' ? `, ענף ${s.branch}` : ''}`, async () => { const d = await B.pick().catch(() => null); if (d) location.reload(); }).title = 'להחליף פרויקט';
+  add(s.last ? `השתנה ב-${he2(s.last.when)}: ${s.last.names.join(', ') || 'קוד נמחק'}${s.last.ids.length > 4 ? ` ועוד ${s.last.ids.length - 4}` : ''}` : s.reading ? 'קורא את ההיסטוריה מ-git...' : s.watching ? 'מסונכרן, מחכה לשינויים' : 'הסנכרון החי לא פעיל', s.last?.ids.length ? () => { const i = N.findIndex(x => x.id === s.last.ids[0]); if (i >= 0) go({ n: i }); } : null);
+  if (s.behind) { const e = add(`ב-GitHub יש ${s.behind === 1 ? 'עדכון אחד' : `${s.behind} עדכונים`}. למשוך`, async () => { e.disabled = true; e.textContent = 'מושך...'; try { await B.pull(); } catch (x) { e.textContent = msg(x); } }); } else if (s.remote === 'error') add('אין כרגע חיבור ל-GitHub');
+}
+function update(next) {
+  const id = at.n !== null ? N[at.n].id : null, f = at.f, a = at.a, news = at.news, was = new Map(N.map((x, i) => [x.id, [pos[i].toArray(), S[i * 4], S[i * 4 + 1], x.x]])), end = now >= days.length, y = side.scrollTop;
+  const fresh = next.sync.last?.when !== D.sync.last?.when ? next.sync.last?.ids ?? [] : []; data(next); place(Object.fromEntries([...was].map(([k, v]) => [k, v[0]]))); regions(); build(); flash = []; T.length || (at.tour = null);
+  N.forEach((x, i) => { const o = was.get(x.id); if (o) { S[i * 4] = o[1]; S[i * 4 + 1] = o[2]; } }); t.max = days.length; if (end) setDay(days.length);
+  const i = id ? N.findIndex(x => x.id === id) : -1; Object.assign(at, { n: null, f: null, a: null, hits: null, tour: null, news: false }); sug.hidden = true;
+  if (i >= 0) Object.assign(at, { n: i, f: N[i].f || null, a: N[i].a }); else if (f && N.some(x => x.f === f)) Object.assign(at, { f, a: N.find(x => x.f === f).a }); else if (a !== null && !f && id === null && A[a]) at.a = a; at.news = news && at.a === null;
+  panel(); side.scrollTop = y; crumbs(); drawTour(); light(); labels(); status(); fresh.forEach((k, j) => { const i = N.findIndex(x => x.id === k); if (i >= 0) flash.push({ i, t: -Math.min(1, j * .04), k: 1.4 }); });
+}
+if (live) { document.body.classList.add('live'); B.onUpdate(update); B.onStatus(s => { D.sync = s; status(); }); status(); }
+cam.position.set(4.6, 1.4, 3); size(); setDay(days.length); go({}); S.set(goal); $('#load').remove();
+$('#new').addEventListener('click', () => setDay(now)); renderer.setAnimationLoop(frame);
+window.brain = { update, go, startTour, step, at, learn, setDay, get N() { return N; }, get E() { return E; }, get D() { return D; }, pos: i => pos[i], proj: i => proj(pos[i]) };

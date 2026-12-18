@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>המוח של הפרויקט</title>
+<meta name="claude:search" content="An interactive 3D brain of a software project, in Hebrew. Every neuron is a real function, regions are areas of the app, and lit cells are what you already understand. Fly into a region, a file and a function, read what it does and why, answer a short question and watch it light up. Replays the project's growth over time. Also known as a code map, knowledge graph or comprehension tracker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=JetBrains+Mono&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#07090f;--ink:#eef1f6;--soft:#a3adbd;--line:#ffffff24;--panel:#10141df2;--hue:#ffcf3f}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:start}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+code,pre{font-family:'JetBrains Mono',Consolas,monospace}[hidden]{display:none!important}.soft{color:var(--soft)}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}#gl:active{cursor:grabbing}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="מוח תלת־ממדי של הקוד"></canvas>
+
+<style>
+#top{z-index:5;position:fixed;inset:0 0 auto;padding:22px 26px;display:flex;justify-content:space-between;align-items:flex-start;gap:20px;pointer-events:none}#top>*{pointer-events:auto}
+#pct{font-size:clamp(52px,8vw,92px);line-height:.95;font-weight:500;font-variant-numeric:tabular-nums;direction:ltr;text-align:right}
+#pct small{font-size:.45em}#built{white-space:pre-line;max-width:30ch;margin:8px 0 0;font-size:16px;line-height:1.4}
+#ask{width:min(370px,52vw);position:relative}#ask input{width:100%;height:46px;border-radius:23px;border:1px solid var(--line);background:#141925e6;color:var(--ink);font:inherit;padding:0 20px}#ask input::placeholder{color:var(--soft)}
+#sug{list-style:none;margin:8px 0 0;padding:6px;border-radius:16px;background:var(--panel);max-height:46vh;overflow:auto}#sug button{width:100%;padding:10px 14px;border-radius:10px;min-height:44px}#sug button:hover,#sug button:focus-visible{background:#ffffff14}#sug small{display:block;color:var(--soft);font-size:13px}
+#path{position:fixed;top:0;left:50%;transform:translateX(-50%);padding:26px 10px;display:flex;gap:8px;white-space:nowrap;color:var(--soft);z-index:3}#path button:hover{color:var(--ink);text-decoration:underline}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;top:0;left:0;pointer-events:auto;white-space:nowrap;text-align:center;line-height:1.2;text-shadow:0 0 10px #07090f,0 0 4px #07090f;transition:opacity .25s}
+.lb b{font-weight:500;font-size:17px;display:block}.lb span{font-size:14px;color:color-mix(in srgb,var(--c) 55%,#fff)}.lb.n{font-size:14px;max-width:220px;white-space:normal}.lb.n::before{content:'';display:block}.lb:hover b{text-decoration:underline}
+#tip{position:fixed;top:0;left:0;pointer-events:none;background:var(--panel);border-radius:10px;padding:7px 12px;font-size:14px;max-width:290px;line-height:1.4;z-index:4}
+</style>
+<div id="top">
+ <div><div id="pct" aria-live="polite">0<small>%</small></div><p id="built"></p><p id="demo">רמות ההבנה לדוגמה</p></div>
+ <div id="ask"><label for="q" hidden>שאל את הפרויקט</label><input id="q" autocomplete="off" placeholder="שאל את הפרויקט"><ul id="sug" hidden></ul></div>
+</div>
+<nav id="path" aria-label="איפה אני"></nav>
+<div id="labels"></div><div id="tip" hidden></div>
+
+<style>
+#side{position:fixed;top:92px;bottom:104px;left:22px;width:min(430px,42vw);border-radius:22px;background:var(--panel);overflow:auto;padding:24px 24px 28px;z-index:3;animation:in .35s cubic-bezier(.2,.8,.2,1)}@keyframes in{from{opacity:0;translate:-24px 0}}
+#side h1{margin:0 0 4px;font-size:26px;line-height:1.2;font-weight:500;padding-inline-end:36px}#side h2{font-size:15px;font-weight:600;margin:20px 0 2px;color:var(--hue)}#side p{margin:0}#x{position:absolute;top:16px;left:16px;width:44px;height:44px;border-radius:50%;text-align:center;font-size:22px}#x:hover{background:#ffffff14}
+.lv{display:flex;gap:5px;margin:16px 0 4px}.lv i{flex:1;height:7px;border-radius:4px;background:#ffffff1f}.lv i.on{background:var(--hue);box-shadow:0 0 12px var(--hue)}
+.src{direction:ltr;text-align:left;margin:12px -24px 0;padding:10px 0;background:#05070c;overflow-x:auto;font-size:12.5px;line-height:1.75}.src button,.src div{display:flex;gap:12px;width:max-content;min-width:100%;padding:0 24px;white-space:pre;font:inherit;font-family:'JetBrains Mono',Consolas,monospace}.src u{text-decoration:none;color:#78849a;width:4ch;flex:none;text-align:right}.src button{background:color-mix(in srgb,var(--hue) 15%,transparent)}.src button:hover,.src button.on{background:color-mix(in srgb,var(--hue) 34%,transparent)}
+#why{min-height:3.2em;padding-top:10px}
+.go{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:24px;background:var(--hue);color:#0b0d12;font-weight:600;margin-top:18px}.go:hover{filter:brightness(1.12)}.go.alt{background:#ffffff1c;color:var(--ink);margin-inline-start:8px}
+.opt{display:block;width:100%;min-height:48px;padding:11px 18px;margin-top:8px;border-radius:14px;background:#ffffff12}.opt:hover{background:#ffffff22}.opt.no{opacity:.5;text-decoration:line-through}.opt.yes{background:var(--hue);color:#0b0d12}
+.ls{list-style:none;margin:8px 0 0;padding:0}.ls button{display:flex;justify-content:space-between;gap:14px;width:100%;min-height:44px;align-items:center;padding:7px 10px;margin-inline:-10px;width:calc(100% + 20px);border-radius:10px}.ls button:hover{background:#ffffff14}.ls em{font-style:normal;color:var(--soft);font-size:14px;flex:none}
+#time{position:fixed;inset:auto 0 0;padding:14px 26px 20px;display:flex;align-items:center;gap:18px;z-index:3;background:linear-gradient(transparent,#07090fe0 45%)}
+#play{width:52px;height:52px;border-radius:50%;background:#ffffff1c;flex:none;display:grid;place-items:center}#play:hover{background:#ffffff33}#tl{flex:1;direction:ltr}#tl input{width:100%;margin:0;accent-color:#eef1f6;height:24px;display:block}#tl p{margin:2px 0 0;font-size:14px;direction:rtl;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#new{flex:none;min-height:48px;padding:0 20px;border-radius:24px;background:#ffffff1c}#new:hover{background:#ffffff33}#new[aria-pressed=true]{background:#fff;color:#0b0d12}
+#tour{position:fixed;bottom:108px;right:26px;width:min(500px,calc(100vw - 52px));z-index:3}#tour h1{margin:0;font-size:27px;line-height:1.2;font-weight:500}#tour p{margin:6px 0 0;text-shadow:0 0 8px #07090f}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:20px;background:var(--bg);z-index:9}
+.ls small{display:block;color:var(--soft);font-size:13px}.txt{min-height:44px;color:var(--soft);text-decoration:underline;text-underline-offset:4px}#load button{margin-top:16px}#load{text-align:center}#sync{display:none;gap:4px 18px;flex-wrap:wrap}.live #sync{display:flex}.live #tl p>.soft,.live #demo{display:none!important}#sync button:not(:disabled){text-decoration:underline;text-underline-offset:4px;text-decoration-color:#ffffff55}#sync>*{color:var(--soft)}#quiz .go+.go{margin-inline-start:8px}
+#side,.src,#sug{scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+#demo{display:none;margin:2px 0 0;font-size:13px;color:var(--soft)}
+@media(max-width:860px){#side{top:auto;bottom:0;left:0;width:100%;height:54vh;border-radius:22px 22px 0 0}#path{top:auto;bottom:calc(54vh + 2px);padding:8px 12px;font-size:14px;max-width:100vw;overflow-x:auto}body:not(.open) #path{display:none}.open #time,.open #built{display:none}#top{padding:14px 16px}#built{font-size:14px;max-width:21ch}#time{padding:10px 16px 14px;gap:10px}#new{padding:0 14px;font-size:14px}#tl p>.soft{display:none}#demo{display:block!important}#tour button{padding-inline:16px}.lb b{font-size:15px}#tour{right:16px;bottom:100px;width:calc(100vw - 32px)}.open #pct{font-size:40px}}
+</style>
+<aside id="side" hidden></aside>
+<section id="tour" hidden aria-live="polite"></section>
+<div id="time"><button id="play" aria-label="להריץ את הצמיחה של הפרויקט"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path id="pi" d="M5 2l13 8-13 8z"/></svg></button>
+<div id="tl"><input id="t" type="range" aria-label="תאריך"><p><span id="day"></span><span class="soft">רמות ההבנה כאן לדוגמה. הקוד, הקשרים והתאריכים אמיתיים.</span><span id="sync"></span></p></div><button id="new" aria-pressed="false"></button></div>
+<div id="load">טוען את המוח...</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"}}</script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

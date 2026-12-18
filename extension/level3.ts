@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkGrade, checkPrep, gradeRequest, prepKey, prepRequest, whyOf, PREP_V, type Grade, type Prep, type Request, type Unit } from '../core/index';
-import { askClaude } from './claude';
+import { askClaude } from '../desktop/claude';
 import type { Session } from './session';
 import { rtl } from './ui';
 

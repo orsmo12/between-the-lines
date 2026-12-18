@@ -26,7 +26,7 @@ export class Scanner {
       if (!text.trim()) continue;
       const key = createHash('sha1').update(text).digest('hex');
       let c = this.cache.get(p);
-      if (c?.key !== key) this.cache.set(p, c = { key, facts: extract(p, text) });
+      if (c?.key !== key) this.cache.set(p, c = { key, facts: extract(p, text, config.tables) });
       files.push(c.facts); tier.set(p, t);
     }
     const graph = buildGraph(files, config);

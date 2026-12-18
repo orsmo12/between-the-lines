@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { matcher } from './config';
-import type { Config, FileFacts, Unit } from './types';
+import type { Config, FileFacts, RawRef, Unit } from './types';
 
 export interface Graph {
   units: Map<string, Unit>;
@@ -10,7 +10,12 @@ export interface Graph {
   calledBy: Map<string, Set<string>>;
   /** קובץ -> הקבצים שמשתמשים בו */
   fileUsedBy: Map<string, Set<string>>;
+  /** כל קשר בדיוק פעם אחת, עם השורה שמוכיחה אותו */
+  edges: Edge[];
+  /** טבלאות בענן: מי כותב ומי קורא */
+  tables: Map<string, Edge[]>;
 }
+export interface Edge { from: string; to: string; via: RawRef['via'] | 'api' | 'write' | 'read'; row: number }
 
 export function buildGraph(files: FileFacts[], config: Config): Graph {
   const units = new Map<string, Unit>(), top = new Map<string, Map<string, Unit>>(), paths = new Set(files.map(f => f.path));
@@ -20,6 +25,7 @@ export function buildGraph(files: FileFacts[], config: Config): Graph {
   }
   const groups = config.sharedScope.map(g => { const is = matcher(g); return files.map(f => f.path).filter(is); });
   const fileUsedBy = new Map<string, Set<string>>(), calledBy = new Map<string, Set<string>>(), usedBy = new Map<string, Set<string>>(), uses = new Map<string, Set<string>>();
+  const edges = new Map<string, Edge>(), tables = new Map<string, Edge[]>();
   const link = (m: Map<string, Set<string>>, k: string, v: string) => { let s = m.get(k); if (!s) m.set(k, s = new Set()); s.add(v); };
 
   const resolveModule = (from: string, mod: string, name?: string): string | undefined => {
@@ -57,8 +63,16 @@ export function buildGraph(files: FileFacts[], config: Config): Graph {
       }
       if (!t || t.id === u.id) continue;
       link(usedBy, t.id, u.id); link(uses, u.id, t.id); if (r.via === 'call') link(calledBy, t.id, u.id);
+      const key = `${u.id}\0${t.id}`, was = edges.get(key); if (!was || (r.via === 'call' && was.via !== 'call')) edges.set(key, { from: u.id, to: t.id, via: r.via, row: r.row });
       if (t.file !== f.path) link(fileUsedBy, t.file, f.path);
     }
   }
-  return { units, usedBy, uses, calledBy, fileUsedBy };
+  // חלקים שלא קוראים זה לזה ישירות: האפליקציה פונה לכתובת API, ושני הצדדים נפגשים בטבלה
+  for (const f of files) for (const u of f.units) for (const m of u.meets) {
+    if (m.kind === 'table') { let l = tables.get(m.name); if (!l) tables.set(m.name, l = []); l.push({ from: u.id, to: m.name, via: m.write ? 'write' : 'read', row: m.row }); continue; }
+    const g = files.filter(x => new RegExp(`(^|/)${m.name.slice(1).replace(/[.]/g, '\\.')}(/index|/route)?\\.(js|mjs|ts|py)$`).test(x.path)); if (g.length !== 1) continue;
+    const t = g[0].units.find(x => x.measured && /^(module\.exports|handler|default|POST|GET)$/.test(x.name)) ?? g[0].units[0];
+    edges.set(`${u.id}\0${t.id}`, { from: u.id, to: t.id, via: 'api', row: m.row });
+  }
+  return { units, usedBy, uses, calledBy, fileUsedBy, edges: [...edges.values()], tables };
 }

@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = process.argv[2]; if (!root) { console.error('חסר נתיב: npm run judge -- <findjob>'); process.exit(2); }
 const here = join(dirname(fileURLToPath(import.meta.url)), '..'), dist = join(here, 'dist'), c = createRequire(import.meta.url)(join(dist, 'core.cjs'));
 const out = join(mkdtempSync(join(tmpdir(), 'btl-')), 'c.mjs');
-await build({ entryPoints: [join(here, 'extension/claude.ts')], bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'error', banner: { js: "import{createRequire}from'module';const require=createRequire(import.meta.url);" } });
+await build({ entryPoints: [join(here, 'desktop/claude.ts')], bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'error', banner: { js: "import{createRequire}from'module';const require=createRequire(import.meta.url);" } });
 const { askClaude } = await import(pathToFileURL(out).href);
 
 // [צריך לעבור?, ההסבר]. הגרועים נראים סבירים בכוונה

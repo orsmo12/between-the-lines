@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { Language, Parser, type Node } from 'web-tree-sitter';
-import type { FileFacts, ImportRef, Lang, Pos, RawRef, Unit } from './types';
+import type { FileFacts, ImportRef, Lang, MeetRef, Pos, RawRef, Unit } from './types';
 
 /** גרסת האלגוריתם של הטביעות. מעלים כשמשנים נרמול או דקדוק */
 export const FPV = 1;
@@ -125,15 +125,35 @@ function locals(fn: Node): Set<string> {
   return s;
 }
 
-function usage(n: Node, skip: Set<number>, loc: Set<string>) {
-  const refs = new Map<string, RawRef>(), conditions = new Set<string>();
-  const add = (r: RawRef) => { const k = `${r.owner ?? ''}.${r.name}`; if (!refs.has(k) || r.via === 'call') refs.set(k, r); };
+const unquote = (n: Node | null | undefined) => n && n.type === 'string' ? /^['"]([\w\-/.]+)/.exec(n.text)?.[1] : undefined;
+const WRITE = /^(post|put|patch|delete|insert|update|upsert)$/;
+/** מטפסים מהשם של הטבלה עד סוף הפעולה, כדי לדעת אם זו כתיבה או קריאה */
+function writes(c: Node): boolean {
+  for (let p: Node | null = c, i = 0; p && i < 14 && !/statement|block|declaration/.test(p.type); p = p.parent, i++) {
+    const f = p.type === 'call' || p.type === 'call_expression' ? field(p, 'function') : null, m = f && (field(f, 'attribute') ?? field(f, 'property'));
+    if (m && WRITE.test(m.text)) return true;
+  }
+  return false;
+}
+/** שם שמופיע כערך: { home: renderHome }, return handler, x = fn. לא הגדרה ולא שם של שדה */
+function isValue(n: Node): boolean {
+  const p = n.parent; if (!p) return false;
+  if (['attribute', 'member_expression'].includes(p.type)) return false;
+  if (['parameters', 'formal_parameters', 'lambda_parameters', 'dotted_name', 'aliased_import', 'import_specifier', 'import_clause', 'namespace_import', 'global_statement', 'nonlocal_statement', 'type'].includes(p.type)) return false;
+  for (const f of ['name', 'left', 'key', 'function', 'constructor', 'parameter']) if (field(p, f)?.id === n.id) return false;
+  return true;
+}
+
+function usage(n: Node, skip: Set<number>, loc: Set<string>, tables: Set<string>) {
+  const refs = new Map<string, RawRef>(), meets = new Map<string, MeetRef>(), conditions = new Set<string>();
+  const add = (r: RawRef) => { const k = `${r.owner ?? ''}.${r.name}`, o = refs.get(k); if (!o || (r.via === 'call' && o.via !== 'call')) refs.set(k, r); };
+  const meet = (m: MeetRef) => { const k = `${m.kind}:${m.name}:${m.write}`; if (!meets.has(k)) meets.set(k, m); };
   const target = (t: Node | null, via: RawRef['via']) => {
     if (!t) return;
-    if (t.type === 'identifier') { if (!loc.has(t.text)) add({ name: t.text, via }); }
+    if (t.type === 'identifier') { if (!loc.has(t.text)) add({ name: t.text, via, row: t.startPosition.row }); }
     else if (t.type === 'attribute' || t.type === 'member_expression') {
       const o = field(t, 'object'), p = field(t, 'attribute') ?? field(t, 'property');
-      if (o && p && /^[\w$.]+$/.test(o.text) && !loc.has(o.text.split('.')[0])) add({ name: p.text, owner: o.text, via });
+      if (o && p && /^[\w$.]+$/.test(o.text) && !loc.has(o.text.split('.')[0])) add({ name: p.text, owner: o.text, via, row: t.startPosition.row });
     }
   };
   const walk = (c: Node) => {
@@ -141,7 +161,14 @@ function usage(n: Node, skip: Set<number>, loc: Set<string>) {
     if (c.type === 'call' || c.type === 'call_expression') target(field(c, 'function'), 'call');
     if (c.type === 'new_expression') target(field(c, 'constructor'), 'call');
     if (c.type === 'arguments' || c.type === 'argument_list') for (const a of c.namedChildren) target(a!.type === 'keyword_argument' ? field(a!, 'value') : a, 'pass'); // פונקציה שמועברת הלאה
-    if (STR.has(c.type) && /\bon[a-z]+=/.test(c.text)) for (const m of c.text.matchAll(/([A-Za-z_$][\w$]*)\(/g)) if (!loc.has(m[1])) add({ name: m[1], via: 'string' }); // onclick="openNext(...)"
+    if (STR.has(c.type) && /\bon[a-z]+=/.test(c.text)) for (const m of c.text.matchAll(/([A-Za-z_$][\w$]*)\(/g)) if (!loc.has(m[1])) add({ name: m[1], via: 'string', row: c.startPosition.row + c.text.slice(0, m.index).split('\n').length - 1 }); // onclick="openNext(...)"
+    if (c.type === 'identifier' && isValue(c) || c.type === 'shorthand_property_identifier') { if (!loc.has(c.text)) add({ name: c.text, via: 'value', row: c.startPosition.row }); }
+    if ((c.type === 'attribute' || c.type === 'member_expression') && !['call', 'call_expression', 'attribute', 'member_expression'].includes(c.parent?.type ?? '')) target(c, 'value');
+    if (c.type === 'call' || c.type === 'call_expression') {
+      const f = field(c, 'function'), nm = (f && (field(f, 'attribute') ?? field(f, 'property')) || f)?.text ?? '', s = unquote(field(c, 'arguments')?.namedChildren[0]);
+      if (s && tables.has(nm) && /^[a-z_]\w*$/i.test(s)) meet({ kind: 'table', name: s, write: writes(c), row: c.startPosition.row });
+      if (s && nm === 'fetch' && s.startsWith('/api/')) meet({ kind: 'api', name: s.replace(/\/$/, ''), write: false, row: c.startPosition.row });
+    }
     if (COND.has(c.type)) {
       const t = (field(c, 'condition') ?? (c.type === 'conditional_expression' ? c.namedChildren[1] : null))?.text.replace(/^\(([\s\S]*)\)$/, '$1').replace(/\s+/g, ' ').trim();
       if (t && t.length >= 6 && t.length <= 90) conditions.add(t);
@@ -149,19 +176,20 @@ function usage(n: Node, skip: Set<number>, loc: Set<string>) {
     for (const k of kids(c)) walk(k);
   };
   walk(n);
-  return { refs: [...refs.values()], conditions: [...conditions] };
+  return { refs: [...refs.values()], meets: [...meets.values()], conditions: [...conditions] };
 }
 
 const wordsOf = (t: string) => new Set(t.match(/[A-Za-z_$][\w$]*/g) ?? []);
 const pos = (p: { row: number; column: number }): Pos => ({ row: p.row, col: p.column });
 
-export function extract(path: string, text: string): FileFacts {
+export function extract(path: string, text: string, tableCalls: string[] = []): FileFacts {
+  const tables = new Set(tableCalls);
   const lang = langOf(path), lines = text.split('\n').length;
   const end: Pos = { row: lines - 1, col: text.length - text.lastIndexOf('\n') - 1 };
   const fileBase = { file: path, qname: '', name: path.split('/').pop()!, start: { row: 0, col: 0 }, end, measured: true };
   if (!lang) {
     const toks = text.replace(/--.*$|^\s*#.*$/gm, '').split(/\s+/).filter(Boolean);
-    return { path, units: [{ ...fileBase, id: `${path}::opaque`, kind: 'opaque', tokens: toks.length, sig: '', body: hash(toks), signature: '', doc: '', refs: [], conditions: [], words: wordsOf(text), flat: '' }], imports: [], lines, parseErrors: 0 };
+    return { path, units: [{ ...fileBase, id: `${path}::opaque`, kind: 'opaque', tokens: toks.length, sig: '', body: hash(toks), signature: '', doc: '', refs: [], meets: [], conditions: [], words: wordsOf(text), flat: '' }], imports: [], lines, parseErrors: 0 };
   }
   const parser = new Parser(); parser.setLanguage(langs.get(lang)!);
   const tree = parser.parse(text)!, root = tree.rootNode;
@@ -185,7 +213,7 @@ export function extract(path: string, text: string): FileFacts {
       const measured = !d.cls && toks.length >= MIN_TOKENS;
       if (measured) measuredNodes.add(d.outer.id);
       if (!d.cls) allNodes.add(d.outer.id);
-      const u = d.cls ? { refs: [], conditions: [] } : usage(d.node, none, locals(d.node));
+      const u = d.cls ? { refs: [], meets: [], conditions: [] } : usage(d.node, none, locals(d.node), tables);
       units.push({
         id: k > 1 ? `${base}#${k}` : base, file: path, kind, qname, name: d.name, start: pos(d.outer.startPosition), end: pos(d.outer.endPosition),
         tokens: toks.length, body: hash(toks),
@@ -202,7 +230,7 @@ export function extract(path: string, text: string): FileFacts {
   visit(root, '', false);
 
   // "רמת הקובץ": כל מה שלא שייך לפונקציה נמדדת
-  const ft = tokens(root, undefined, measuredNodes), fu = usage(root, allNodes, new Set());
+  const ft = tokens(root, undefined, measuredNodes), fu = usage(root, allNodes, new Set(), tables);
   const restWords = new Set(ft.flatMap(t => [...wordsOf(t)]));
   const firstDoc = kids(root).find(c => c.isNamed);
   units.unshift({

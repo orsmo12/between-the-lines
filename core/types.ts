@@ -9,7 +9,10 @@ export interface Pos { row: number; col: number }
 /** שימוש בשם אחר, לפני שיודעים לאיזה צומת הוא מצביע */
 export interface RawRef { name: string; owner?: string;
   /** call = קריאה ממש, pass = הועבר כפרמטר, string = מוזכר ב-onclick בתוך מחרוזת */
-  via: 'call' | 'pass' | 'string' }
+  via: 'call' | 'pass' | 'value' | 'string'; row: number }
+
+/** נקודת מפגש בין חלקים שלא קוראים זה לזה: טבלה בענן או כתובת API */
+export interface MeetRef { kind: 'table' | 'api'; name: string; write: boolean; row: number }
 
 export interface Unit {
   id: string; file: string; kind: Kind;
@@ -18,7 +21,7 @@ export interface Unit {
   start: Pos; end: Pos;
   tokens: number; sig: string; body: string;
   signature: string; doc: string;
-  refs: RawRef[]; conditions: string[];
+  refs: RawRef[]; meets: MeetRef[]; conditions: string[];
   /** כל המילים בטקסט, כולל בתוך מחרוזות. משמש לפסילת תשובות שגויות לא הוגנות */
   words: Set<string>;
   /** הטקסט בלי רווחים, לאותה מטרה */
@@ -33,6 +36,10 @@ export interface Config {
   exclude: string[];
   tiers: Record<Tier, string[]>;
   sharedScope: string[][];
+  /** שמות הפונקציות שמקבלות שם של טבלה, למשל from או _url */
+  tables: string[];
+  /** התחומים שמופיעים במוח. ריק = לפי תיקיות */
+  areas: { name: string; text: string; color: string; files: string[] }[];
   focus: string[];
   overrides: Record<string, number>;
   dailyCalls: number;

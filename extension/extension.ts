@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { extract, initParsers, queue, readHistory, listFiles, DIR, type Unit } from '../core/index';
-import { askClaude } from './claude';
+import { askClaude } from '../desktop/claude';
 import { Card } from './card';
 import { Level3 } from './level3';
 import { MapView } from './map';

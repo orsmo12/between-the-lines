@@ -15,7 +15,7 @@ const fake = body => {
   else { writeFileSync(join(d, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${join(d, 'fake.cjs')}" "$@"\n`); chmodSync(join(d, 'claude'), 0o755); }
 };
 test('מעטפת claude: stdin בעברית, סכמה אמיתית, תיקייה ריקה, וכישלונות ברורים', async () => {
-  await build({ entryPoints: ['extension/claude.ts'], bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'error', banner: { js: "import{createRequire}from'module';const require=createRequire(import.meta.url);" } });
+  await build({ entryPoints: ['desktop/claude.ts'], bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'error', banner: { js: "import{createRequire}from'module';const require=createRequire(import.meta.url);" } });
   const { askClaude } = await import(pathToFileURL(out).href), c = createRequire(import.meta.url)('../dist/core.cjs');
   const key = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH'), old = process.env[key];
   const schema = c.gradeRequest({ rubric: [] }, '').schema;

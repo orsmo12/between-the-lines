@@ -1311,7 +1311,7 @@ function drawTour() {
   const s = T[at.tour].s,
     x = N[s[at.stop]],
     last = at.stop === s.length - 1;
-  const next = (alt) => mk(last ? 'לסיים' : T[at.tour].now ? 'לדלג' : 'לתחנה הבאה', () => step(1), alt),
+  const next = (alt) => mk(last ? 'לסיים' : T[at.tour].now ? 'משהו אחר' : 'לתחנה הבאה', () => step(1), alt),
     deep = (alt) =>
       mk(
         isDue(x) ? 'מצא את הבאג' : 'ללמוד את זה',
@@ -1323,7 +1323,11 @@ function drawTour() {
         },
         alt,
       );
-  b.innerHTML = `<div class="steps" aria-hidden="true">${s.map((_, i) => `<i class="${i === at.stop ? 'on' : i < at.stop ? 'past' : ''}"></i>`).join('')}</div><p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} ${T[at.tour].now ? 'חלק' : 'תחנה'} ${at.stop + 1} מתוך ${s.length}</p><h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>${last ? '' : `<p class="soft">אחר כך: ${nm(N[s[at.stop + 1]])}</p>`}`;
+  const now = T[at.tour].now,
+    head = now
+      ? `<p class="soft">${isDue(x) ? 'חזרה' : 'חדש'}, ${esc(A[x.a].name)}</p>`
+      : `<div class="steps" aria-hidden="true">${s.map((_, i) => `<i class="${i === at.stop ? 'on' : i < at.stop ? 'past' : ''}"></i>`).join('')}</div><p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} תחנה ${at.stop + 1} מתוך ${s.length}</p>`;
+  b.innerHTML = `${head}<h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>${last ? '' : `<p class="soft">אחר כך: ${nm(N[s[at.stop + 1]])}</p>`}`;
   b.append(...(T[at.tour].now ? [deep, next] : [next, deep]).map((f, i) => f(!!i)));
   if (at.stop) b.append(mk('אחורה', () => step(-1), true));
 }
@@ -1418,11 +1422,12 @@ function labels() {
       cur = at.stop;
     /* מספר על כל תחנה, ושם רק למי שחשוב עכשיו: איפה אתה ולאן ממשיכים */
     s.map((i, k) => [i, k])
+      .filter(([, k]) => !T[at.tour].now || k === cur)
       .sort((a, b) => (a[1] !== cur) - (b[1] !== cur) || (a[1] !== cur + 1) - (b[1] !== cur + 1))
       .forEach(([i, k]) => {
         add(
           pos[i],
-          `<i class="num${k === cur ? ' on' : k < cur ? ' past' : ''}">${k + 1}</i>${k === cur ? `<b>${cur ? 'אתה כאן' : 'מתחילים כאן'}</b>` : k === cur + 1 ? `<span>${nm(N[i])}</span>` : ''}`,
+          `<i class="num${k === cur ? ' on' : k < cur ? ' past' : ''}">${T[at.tour].now ? '' : k + 1}</i>${k === cur ? `<b>${cur || T[at.tour].now ? 'אתה כאן' : 'מתחילים כאן'}</b>` : k === cur + 1 ? `<span>${nm(N[i])}</span>` : ''}`,
           () => {
             at.stop = k;
             step(0);
@@ -1708,19 +1713,12 @@ function learnBtn() {
   const b = $('#learn'),
     x = D.next;
   b.hidden = !live || !x?.ids.length || at.a !== null || at.tour !== null || at.news || !!at.dec;
-  $('#plan').hidden = $('#goal').hidden = b.hidden;
+  $('#plan').hidden = b.hidden;
   if (b.hidden) return;
-  const c = x.ids.length;
-  const back = x.review?.length ?? 0;
+  /* בלי מכסה יומית: רק מה הדבר הבא, ואז עוד אחד אם רוצים */
+  const first = N.find((y) => y.id === x.ids[0]);
   b.textContent = x.q;
-  $('#plan').textContent =
-    `${parts(c)}${back ? `, מתוכם ${back === 1 ? 'חזרה אחת' : `${back} חזרות`}` : ''}. בערך ${c * 2} דקות.`;
-  $('#goal').replaceChildren(
-    ...[0, 1, 2, 3, 4].map((i) =>
-      Object.assign(document.createElement('i'), { className: i < (D.debt?.today ?? 0) ? 'on' : '' }),
-    ),
-  );
-  $('#goal').setAttribute('aria-label', `היום למדת ${D.debt?.today ?? 0} מתוך 5`);
+  $('#plan').textContent = first ? `${x.review?.includes(first.id) ? 'חזרה' : 'הבא בתור'}: ${title(first)}` : '';
   b.onclick = () => {
     const s = D.next.ids.map((id) => N.findIndex((y) => y.id === id)).filter((i) => i >= 0);
     if (!s.length) return;

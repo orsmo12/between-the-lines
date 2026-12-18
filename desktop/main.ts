@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { initParsers } from '../core/index';
 import { Engine } from './engine';
@@ -30,11 +29,10 @@ async function open(root: string) {
   engine?.stop(); engine = e; e.start(); writeFileSync(file(), JSON.stringify({ project: top })); return e.snapshot();
 }
 /** פותח חלון רגיל של Windows עם ההתקנה הרשמית, ואחריה ההתחברות של Claude בדפדפן. התוכנה לא רואה סיסמה ולא טוקן */
-function connect() {
+async function connect() {
   if (process.platform !== 'win32') return { manual: 'curl -fsSL https://claude.ai/install.sh | bash && claude auth login' };
-  const exe = '"$env:USERPROFILE\\.local\\bin\\claude.exe"', install = `if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not (Test-Path ${exe})) { irm https://claude.ai/install.ps1 | iex }`;
-  spawn('powershell.exe', ['-NoExit', '-Command', `${install}; if (Test-Path ${exe}) { & ${exe} auth login } else { claude auth login }`], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
-  return {};
+  const f = join(__dirname, 'connect-claude.cmd'), err = await shell.openPath(f); // דרך Windows עצמו, כמו לחיצה כפולה. תהליך מנותק נפתח שם בלי חלון
+  if (err) log(`connect: ${err}`); return err ? { manual: `החלון לא נפתח. אפשר להפעיל ידנית את הקובץ ${f}` } : {};
 }
 
 /** רק החלון שלנו יכול לבקש דברים, ורק מהרשימה הזו */

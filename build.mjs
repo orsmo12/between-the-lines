@@ -19,3 +19,4 @@ await build({ bundle: true, entryPoints: ['desktop/ui/fonts.css'], outfile: D + 
 const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'">`;
 writeFileSync(D + '/ui/index.html', readFileSync('desktop/ui/index.html', 'utf8').replace(/<link rel="stylesheet" href="https:[^>]+>/, `${csp}<link rel="stylesheet" href="./fonts.css">`).replace(/<script type="importmap">.*?<\/script>\n?/s, ''));
 for (const f of ['tree-sitter', 'tree-sitter-python', 'tree-sitter-javascript', 'tree-sitter-typescript']) copyFileSync(`dist/${f}.wasm`, `${D}/${f}.wasm`);
+copyFileSync('desktop/connect-claude.cmd', `${D}/connect-claude.cmd`);

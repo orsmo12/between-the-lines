@@ -68,7 +68,7 @@ export class Brain {
   draw() {
     const { g, w, h, pts } = this;
     if (!pts || !w) return;
-    const k = Math.min(w * 0.4, h * 0.42),
+    const k = Math.min(w * 0.35, h * 0.42),
       [s, c, u, v] = [Math.sin(this.turn), Math.cos(this.turn), Math.sin(this.tilt), Math.cos(this.tilt)],
       at = pts.map(([x, y, z]) => {
         const X = x * c + z * s,

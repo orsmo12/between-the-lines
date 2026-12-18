@@ -422,6 +422,7 @@ document.addEventListener('visibilitychange', () => {
   seen = Date.now();
   void refresh();
 });
+setInterval(() => !document.hidden && sync.ready && refresh(), 300_000);
 let w0 = innerWidth;
 addEventListener('resize', () => {
   if (innerWidth !== w0 && at.s === 'route' && sync.ready) route(true);

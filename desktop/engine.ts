@@ -448,6 +448,7 @@ export class Engine {
       days: g.days.length ? g.days : [c.localDay()],
       week: week < 0 ? now : week,
       tours: await this.tours(nodes),
+      decisions: await this.decisions(nodes),
       sync: this.sync,
       prep: this.prep,
       next: this.next(),
@@ -471,6 +472,31 @@ export class Engine {
         s: t.s.map((id) => at.get(id)!),
         ...(t.r?.every((id) => at.has(id)) ? { r: t.r.map((id) => at.get(id)!) } : {}),
       }));
+  }
+  /** חלק שנמחק מהקוד יורד מההחלטה, וההחלטה עצמה נשארת */
+  private async decisions(nodes: { id: string }[]) {
+    const at = new Set(nodes.map((n) => n.id));
+    return ((await this.library?.decisions()) ?? []).map(({ question: q, ...d }) => {
+      const a = parseInt(sha(d.id + q.text).slice(0, 6), 16) % (q.wrong.length + 1),
+        o = [...q.wrong];
+      o.splice(a, 0, q.answer);
+      return {
+        ...d,
+        parts: (d.parts ?? []).filter((p) => at.has(p)),
+        sources: d.sources ?? [],
+        q: q.text,
+        o,
+        a,
+        because: q.because,
+        done: this.state.decisions?.[d.id],
+      };
+    });
+  }
+  async decide(id: string, ok: boolean) {
+    await this.store.event({ type: 'decision', id, ok });
+    if (!ok) return;
+    this.state.decisions = { ...this.state.decisions, [id]: new Date().toISOString() };
+    await this.store.save(this.state);
   }
   saveLayout = (l: unknown) => this.store.writeCache('layout.json', l);
 

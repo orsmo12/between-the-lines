@@ -653,19 +653,32 @@
         gap: 12px;
         flex-wrap: wrap;
       }
-      #new {
+      .chip {
         flex: none;
         min-height: 48px;
         padding: 0 20px;
         border-radius: 24px;
         background: #ffffff1c;
       }
-      #new:hover {
+      .chip:hover {
         background: #ffffff33;
       }
-      #new[aria-pressed='true'] {
+      .chip[aria-pressed='true'] {
         background: #fff;
         color: #0b0d12;
+      }
+      blockquote {
+        margin: 10px 0 0;
+        padding: 2px 14px;
+        border-inline-start: 2px solid #ffffff3d;
+      }
+      blockquote cite {
+        font-style: normal;
+        font-size: 13px;
+        color: var(--soft);
+      }
+      #side .txt {
+        text-align: start;
       }
       #tour {
         position: fixed;
@@ -1199,7 +1212,7 @@
           padding: 10px 16px 14px;
           gap: 10px;
         }
-        #new {
+        .chip {
           padding: 0 14px;
           font-size: 14px;
         }
@@ -1242,7 +1255,8 @@
         </p>
       </div>
       <button id="gear" aria-expanded="false" aria-controls="conn">חיבורים</button>
-      <button id="new" aria-pressed="false"></button>
+      <button id="why2" class="chip" aria-pressed="false" hidden>למה זה בנוי ככה</button>
+      <button id="new" class="chip" aria-pressed="false"></button>
     </div>
     <div id="load">טוען את המוח...</div>
 

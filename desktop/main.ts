@@ -144,6 +144,7 @@ on('waive', async (id: string, v: boolean) => {
   await e.waive(String(id), v === true);
   return { next: e.next(), debt: e.debt() };
 });
+on('decide', (id: string, ok: boolean) => need().decide(String(id), ok === true));
 on('lesson', (id: string) => need().lesson(String(id)));
 on('question', (id: string, attempt: number) => need().question(String(id), Math.max(0, Math.trunc(attempt) || 0)));
 on('auto', (v: boolean) => need().setAuto(v === true));

@@ -21,6 +21,19 @@ export interface SourceFile {
   about?: string;
   parts: Record<string, Part>;
 }
+/** החלטה גדולה בפרויקט, עם ציטוט שמוכיח אותה. why_known=false: הסיבה לא כתובה בשום מקום */
+export interface Decision {
+  id: string;
+  title: string;
+  answer: string;
+  why: string;
+  why_known: boolean;
+  price: string;
+  alternative: string;
+  parts: string[];
+  sources: { file?: string; commit?: string; quote: string }[];
+  question: { text: string; answer: string; wrong: string[]; because: string };
+}
 export type LibraryState = 'none' | 'ok' | 'error';
 
 /** ריפו פרטי אחד עם ההסברים של כל הפרויקטים: תיקייה לכל פרויקט, וקובץ לכל קובץ קוד */
@@ -74,6 +87,10 @@ export class Library {
       }
     }
     return out;
+  }
+  async decisions(): Promise<Decision[]> {
+    const d = await readFile(join(this.dir, this.project, 'decisions.json'), 'utf8').then(JSON.parse, () => []);
+    return (Array.isArray(d) ? d : []).filter((x) => x?.id && x.title && x.answer && x.question?.wrong?.length >= 2);
   }
   async tours(): Promise<unknown[]> {
     const t = await readFile(join(this.dir, this.project, 'tours.json'), 'utf8').then(JSON.parse, () => []);

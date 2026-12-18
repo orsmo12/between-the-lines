@@ -289,6 +289,19 @@ test('הסברים מהריפו הפרטי: מתחברים, נקשרים לגר�
       put = (parts, msg) => {
         mkdirSync(join(w, 'proj/parts'), { recursive: true });
         writeFileSync(join(w, 'proj/parts/one.py.json'), JSON.stringify({ file: 'one.py', about: 'על הקובץ', parts }));
+        writeFileSync(
+          join(w, 'proj/decisions.json'),
+          JSON.stringify([
+            {
+              id: 'x',
+              title: 'למה?',
+              answer: 'כי',
+              parts: [A, 'gone.py::file'],
+              question: { text: 'מה?', answer: 'כן', wrong: ['לא', 'אולי'] },
+            },
+            { id: 'חסר שאלה', title: 'א', answer: 'ב' },
+          ]),
+        );
         g(w, 'add', '.');
         g(w, 'commit', '-qm', msg);
         g(w, 'push', '-q', 'origin', 'main');
@@ -309,6 +322,14 @@ test('הסברים מהריפו הפרטי: מתחברים, נקשרים לגר�
     const seen = (await e.snapshot()).nodes;
     assert.equal(seen.find((n) => n.f === 'one.py' && !n.n).d, 'על הקובץ', 'תיאור הקובץ מגיע מההסברים');
     assert.equal(seen.find((n) => n.id === A).x.ex, 'נכנס 1, יוצא 2');
+    const [d, ...rest] = (await e.snapshot()).decisions;
+    assert.equal(rest.length, 0, 'החלטה לא שלמה לא מוצגת');
+    assert.deepEqual(d.parts, [A], 'חלק שלא קיים בקוד יורד');
+    assert.equal(d.o[d.a], 'כן');
+    await e.decide('x', false);
+    assert.ok(!(await e.snapshot()).decisions[0].done);
+    await e.decide('x', true);
+    assert.ok((await e.snapshot()).decisions[0].done);
     assert.equal((await at(A)).t, 'ראשון');
     assert.deepEqual((await at(A)).lines, { 7: 'שורה' });
     const p = join(s.a, 'one.py');

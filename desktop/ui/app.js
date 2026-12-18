@@ -415,7 +415,7 @@ comp.addPass(bloom);
 comp.addPass(new OutputPass());
 
 /* ניווט: כל המוח, אזור, קובץ, פונקציה */
-const at = { a: null, f: null, n: null, tour: null, stop: 0, news: false, hits: null };
+const at = { a: null, f: null, n: null, tour: null, stop: 0, news: false, dec: null, hits: null };
 let now = days.length,
   fly = null,
   shown = 0,
@@ -482,12 +482,13 @@ function view(ids, tight) {
 }
 const side = $('#side');
 function go(next, keep, open = 'why') {
-  Object.assign(at, { a: null, f: null, n: null, hits: null, news: false }, keep ? {} : { tour: null }, next);
+  Object.assign(at, { a: null, f: null, n: null, hits: null, news: false, dec: null }, keep ? {} : { tour: null }, next);
   if (at.n !== null) {
     at.f = N[at.n].f || null;
     at.a = N[at.n].a;
   } else if (at.f) at.a = N.find((x) => x.f === at.f).a;
   ctl.autoRotate = !calm && at.a === null && at.tour === null;
+  if (at.dec) at.hits = decHits();
   quiz = null;
   tab = open;
   link = null;
@@ -502,8 +503,10 @@ function go(next, keep, open = 'why') {
   labels();
   learnBtn();
   $('#new').setAttribute('aria-pressed', at.news);
+  $('#why2').setAttribute('aria-pressed', !!at.dec);
 }
-const frameIt = () => (at.tour !== null && !at.deep ? view(leg()) : view(idsOf(), at.n !== null));
+const frameIt = () =>
+  at.tour !== null && !at.deep ? view(leg()) : view(at.dec && at.hits?.length ? at.hits : idsOf(), at.n !== null);
 function crumbs() {
   const p = $('#path');
   p.replaceChildren();
@@ -536,7 +539,7 @@ let folded = (() => {
 })();
 function mapBox() {
   const m = $('#map');
-  m.hidden = at.a !== null || at.tour !== null || at.news;
+  m.hidden = at.a !== null || at.tour !== null || at.news || !!at.dec;
   if (m.hidden) return void (focus = null);
   const rows = A.map((a, i) => ({ a, i, xs: N.filter((x) => x.a === i && !x.t) }))
       .map((r) => ({ ...r, w: r.xs.reduce((z, x) => z + x.w, 0), s: score(r.xs), p: share(r.xs) }))
@@ -607,14 +610,15 @@ let link = null,
   trail = [];
 function panel() {
   const owed = live && at.news,
-    open = owed || (at.a !== null && !(at.tour !== null && !at.deep));
+    open = owed || !!at.dec || (at.a !== null && !(at.tour !== null && !at.deep));
   side.hidden = !open;
   document.body.classList.toggle('open', open);
   if (!open) return;
-  side.style.setProperty('--hue', owed ? '#eef1f6' : A[at.a].color);
+  side.style.setProperty('--hue', owed || at.dec ? '#eef1f6' : A[at.a].color);
   side.scrollTop = 0;
   const close = '<button id="x" aria-label="חזרה רמה אחת">×</button>';
   if (owed) return debtPanel(close);
+  if (at.dec) return decPanel(close);
   if (at.n === null) {
     const xs = at.f ? N.filter((x) => x.f === at.f) : A[at.a].ids.map((i) => N[i]),
       s = score(xs);
@@ -670,10 +674,14 @@ function panel() {
     ]
       .map(([t, h]) => `<button role="tab" data-tab="${t}" aria-selected="${tab === t}">${h}</button>`)
       .join('');
+    const mine = (D.decisions ?? []).filter((d) => d.parts.includes(x.id)),
+      big = mine.length
+        ? `<h2>חלק מהחלטה גדולה יותר</h2>${mine.map((d) => `<button class="txt" data-d="${esc(d.id)}">${esc(d.title)}</button>`).join('<br>')}`
+        : '';
     const body = {
       why: () =>
         k
-          ? `<p class="lead">${esc(k.idea)}</p>${k.ex ? `<div class="ex"><h2>לדוגמה</h2><p>${esc(k.ex)}</p></div>` : ''}${old ? '<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>' : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>${old ? ask : ''}`
+          ? `<p class="lead">${esc(k.idea)}</p>${k.ex ? `<div class="ex"><h2>לדוגמה</h2><p>${esc(k.ex)}</p></div>` : ''}${old ? '<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>' : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>${big}${old ? ask : ''}`
           : `<p class="lead">${esc(sub(x) || 'עוד אין הסבר לחלק הזה, וגם אין הערה בקוד.')}</p>${ask}`,
       code: () =>
         `${k && Object.keys(k.lines).length ? `<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>` : ''}${src}`,
@@ -868,6 +876,47 @@ function branches() {
       .join('');
   light();
 }
+/* החלטות גדולות: למה זה בנוי ככה. כל אחת עם ציטוט שמוכיח אותה, והחלקים שלה נדלקים במוח */
+const decOf = (k) => D.decisions?.find((d) => d.id === k);
+const decHits = () => {
+  const ids = new Set(at.dec === true ? D.decisions.flatMap((d) => d.parts) : (decOf(at.dec)?.parts ?? []));
+  return N.filter((x) => ids.has(x.id)).map((x) => x.i);
+};
+const slipped = new Set();
+function decPanel(close) {
+  const d = decOf(at.dec);
+  if (!d) {
+    const n = D.decisions.filter((x) => x.done).length;
+    side.innerHTML = `<header>${close}<h1>למה זה בנוי ככה?</h1><p class="soft">ההחלטות הגדולות בפרויקט, ומה שילמנו על כל אחת. ${n ? `הבנת ${n} מתוך ${D.decisions.length}.` : ''}</p></header><div id="body"><ul class="ls">${D.decisions.map((x) => `<li><button data-d="${esc(x.id)}"><span>${esc(x.title)}${x.why_known ? '' : '<small>הסיבה לא תועדה</small>'}</span><em>${x.done ? 'הבנת' : ''}</em></button></li>`).join('')}</ul></div>`;
+    return;
+  }
+  const parts = decHits().map((i) => N[i]);
+  side.innerHTML = `<header>${close}<h1>${esc(d.title)}</h1>${d.done ? '<p class="soft">כבר הבנת את ההחלטה הזו</p>' : ''}</header><div id="body"><p class="lead">${esc(d.answer)}</p><h2>${d.why_known ? 'הסיבה' : 'מה ידוע על הסיבה'}</h2><p>${esc(d.why)}</p><div class="ex"><h2>המחיר</h2><p>${esc(d.price)}</p></div><h2>מה היה אפשר אחרת</h2><p>${esc(d.alternative)}</p>${parts.length ? `<h2>איפה רואים את זה בקוד</h2><ul class="in tree">${parts.map((x) => `<li><div class="row" style="--c:${A[x.a].color}"><button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}<small>${x.t ? 'טבלה בענן' : esc(x.x?.t ?? sub(x))}</small></span></button></div></li>`).join('')}</ul>` : ''}<h2>איפה זה כתוב</h2>${d.sources.map((s) => `<blockquote><p dir="auto">${esc(s.quote)}</p><cite>${s.commit ? `commit ${ltr(s.commit)}` : ltr(s.file)}</cite></blockquote>`).join('')}</div>${live && !d.done ? (slipped.has(d.id) ? '<footer><p class="soft">השאלה תחזור בפעם הבאה שתפתח את התוכנה.</p></footer>' : '<footer><button class="go" data-dq>לבדוק שהבנתי</button></footer>') : ''}`;
+}
+async function decide(d, b) {
+  const ok = +b.dataset.o === d.a;
+  side.querySelectorAll('.opt').forEach((o) => {
+    o.disabled = true;
+    if (+o.dataset.o === d.a) o.classList.add('yes');
+  });
+  if (!ok) b.classList.add('no');
+  try {
+    await B.decide(d.id, ok);
+  } catch (e) {
+    return stage(`<p role="alert">${esc(msg(e))}</p>`);
+  }
+  if (ok) d.done = new Date().toISOString();
+  else slipped.add(d.id);
+  setTimeout(
+    () =>
+      at.dec === d.id &&
+      stage(
+        `<p class="won${ok ? ' yes' : ''}">${ok ? 'נכון' : 'עוד לא'}</p><p class="lead">${esc(d.because)}</p>`,
+        `<button class="go" data-d="${ok ? '' : esc(d.id)}">${ok ? 'לשאר ההחלטות' : 'לקרוא שוב'}</button>`,
+      ),
+    calm ? 0 : 600,
+  );
+}
 function debtPanel(close) {
   const d = D.debt,
     rows = d.top.map((t) => [N.find((y) => y.id === t.id), t]).filter(([y]) => y);
@@ -950,21 +999,31 @@ side.onclick = (e) => {
   if (!b) return;
   const x = N[at.n];
   if (b.id === 'x')
-    return at.news
-      ? go({})
-      : tab === 'test'
-        ? ((tab = 'why'), panel())
-        : at.tour !== null
-          ? ((at.deep = false), go({ n: T[at.tour].s[at.stop] }, true))
-          : at.n !== null
-            ? go(at.f ? { f: at.f } : { a: at.a })
-            : at.f
-              ? go({ a: at.a })
-              : go({});
+    return at.dec
+      ? go(at.dec === true ? {} : { dec: true })
+      : at.news
+        ? go({})
+        : tab === 'test'
+          ? ((tab = 'why'), panel())
+          : at.tour !== null
+            ? ((at.deep = false), go({ n: T[at.tour].s[at.stop] }, true))
+            : at.n !== null
+              ? go(at.f ? { f: at.f } : { a: at.a })
+              : at.f
+                ? go({ a: at.a })
+                : go({});
   if (b.dataset.n) {
     const i = N.findIndex((y) => y.id === b.dataset.n);
     return i >= 0 && go({ n: i });
   }
+  if ('d' in b.dataset) return go({ dec: b.dataset.d || true });
+  if (at.dec && 'dq' in b.dataset) {
+    const d = decOf(at.dec);
+    return stage(
+      `<h2>שאלה אחת</h2><p class="lead">${esc(d.q)}</p>${d.o.map((o, i) => `<button class="opt" data-o="${i}">${esc(o)}</button>`).join('')}`,
+    );
+  }
+  if (at.dec && b.dataset.o) return decide(decOf(at.dec), b);
   if (b.dataset.fold) {
     opened[b.dataset.fold] = b.getAttribute('aria-expanded') !== 'true';
     $('#body').innerHTML = contents(at.f);
@@ -1235,6 +1294,10 @@ function suggest() {
     ...T.map((x, i) => [x.q, () => startTour(i)])
       .filter((x) => !t || x[0].includes(q.value.trim()))
       .map((x) => li(esc(x[0]) + '<small>מסלול מודרך בתוך הקוד</small>', x[1])),
+    ...(D.decisions ?? [])
+      .filter((d) => t && (d.title + ' ' + d.answer).toLowerCase().includes(t))
+      .slice(0, 4)
+      .map((d) => li(`${esc(d.title)}<small>החלטה בפרויקט</small>`, () => go({ dec: d.id }))),
     ...hit
       .slice(0, 7)
       .map((x) => li(`${nm(x)}<small>${esc(A[x.a].name)}${x.f ? ', ' + esc(base(x.f)) : ''}</small>`, () => go({ n: x.i }))),
@@ -1314,6 +1377,7 @@ function labels() {
       .filter((i) => !s.includes(i))
       .forEach((i) => add(pos[i], `<span class="soft">${id(N[i])}</span>`, () => {}, '#a3adbd', 'n'));
   }
+  if (at.dec) return at.hits?.slice(0, 7).forEach((i) => add(pos[i], id(N[i]), () => go({ n: i }), A[N[i].a].color, 'n'));
   if (at.news) return;
   if (at.a === null)
     A.forEach((a, i) => {
@@ -1446,6 +1510,7 @@ t.value = days.length;
 let run = false;
 const he = (d) => new Date(d + 'T12:00').toLocaleDateString('he-IL', { day: 'numeric', month: 'long' });
 $('#new').textContent = live ? 'החוב שלי' : 'מה השתנה השבוע';
+$('#why2').onclick = () => go(at.dec ? {} : { dec: true });
 $('#new').onclick = () => (at.news ? go({}) : go({ news: true }));
 function setDay(x) {
   now = x;
@@ -1474,7 +1539,7 @@ const icon = () => {
 $('#play').onclick = () => {
   run = !run;
   if (run && now >= days.length) {
-    if (at.a !== null || at.news) go({});
+    if (at.a !== null || at.news || at.dec) go({});
     setDay(0);
   }
   icon();
@@ -1531,7 +1596,7 @@ function frame(ms) {
   U.dim.value += ((focus === null ? 1 : 0.22) - U.dim.value) * (calm ? 1 : 1 - Math.exp(-dt * 7));
   for (let i = 0; i < n; i++) S[i * 4 + 2] = 0;
   /* במסך הבית החלקים שמחכים לך נושמים, כדי שגם מוח כבוי יזמין להתחיל */
-  if (live && !calm && at.a === null && at.tour === null && !at.news && D.next?.ids.length && (hint += dt) > 1.1) {
+  if (live && !calm && at.a === null && at.tour === null && !at.news && !at.dec && D.next?.ids.length && (hint += dt) > 1.1) {
     hint = 0;
     const i = N.findIndex((x) => x.id === D.next.ids[hintAt++ % D.next.ids.length]);
     if (i >= 0) flash.push({ i, t: 0, k: 0.9 });
@@ -1588,7 +1653,7 @@ async function relink() {
 function learnBtn() {
   const b = $('#learn'),
     x = D.next;
-  b.hidden = !live || !x?.ids.length || at.a !== null || at.tour !== null || at.news;
+  b.hidden = !live || !x?.ids.length || at.a !== null || at.tour !== null || at.news || !!at.dec;
   $('#plan').hidden = $('#goal').hidden = b.hidden;
   if (b.hidden) return;
   const c = x.ids.length;
@@ -1611,6 +1676,7 @@ function learnBtn() {
 }
 function status() {
   learnBtn();
+  $('#why2').hidden = !D.decisions?.length;
   if (!live) return;
   const s = D.sync,
     p = D.prep,
@@ -1709,6 +1775,7 @@ function update(next) {
     f = at.f,
     a = at.a,
     news = at.news,
+    dec = at.dec,
     was = new Map(N.map((x, i) => [x.id, [pos[i].toArray(), S[i * 4], S[i * 4 + 1], x.x]])),
     end = now >= days.length,
     y = side.scrollTop;
@@ -1728,12 +1795,16 @@ function update(next) {
   t.max = days.length;
   if (end) setDay(days.length);
   const i = id ? N.findIndex((x) => x.id === id) : -1;
-  Object.assign(at, { n: null, f: null, a: null, hits: null, tour: null, news: false });
+  Object.assign(at, { n: null, f: null, a: null, hits: null, tour: null, news: false, dec: null });
   sug.hidden = true;
   if (i >= 0) Object.assign(at, { n: i, f: N[i].f || null, a: N[i].a });
   else if (f && N.some((x) => x.f === f)) Object.assign(at, { f, a: N.find((x) => x.f === f).a });
   else if (a !== null && !f && id === null && A[a]) at.a = a;
   at.news = news && at.a === null;
+  if (dec && at.a === null) {
+    at.dec = dec;
+    at.hits = decHits();
+  }
   if (tour) {
     const ix = (k) => N.findIndex((x) => x.id === k),
       s = tour.s.map(ix),

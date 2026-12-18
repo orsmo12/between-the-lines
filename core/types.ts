@@ -99,4 +99,6 @@ export interface LearnState {
   gone: Record<string, NodeRecord>;
   /** חלקים שהמשתמש החליט לא ללמוד. לא נחשבים מובנים, ולא נספרים כחוב */
   waived?: string[];
+  /** החלטות שענית עליהן נכון, ומתי. לא נכנסות לאחוז, כי הן לא קוד */
+  decisions?: Record<string, string>;
 }

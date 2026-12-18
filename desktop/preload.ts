@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('btl', {
   answer: (id: string, kind: string, ok: boolean) => r.invoke('answer', id, kind, ok),
   review: (id: string) => r.invoke('review', id),
   waive: (id: string, v: boolean) => r.invoke('waive', id, v),
+  decide: (id: string, ok: boolean) => r.invoke('decide', id, ok),
   lesson: (id: string) => r.invoke('lesson', id),
   auto: (v: boolean) => r.invoke('auto', v),
   library: () => r.invoke('library'),

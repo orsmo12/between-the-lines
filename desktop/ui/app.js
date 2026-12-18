@@ -1219,6 +1219,18 @@ function status() {
     else if (p.error) add(p.error);
     if (note) add(note);
   }
+  if (s.library === 'none' || s.library === 'error') {
+    const e = add(s.library === 'none' ? 'לחבר את ההסברים מ-GitHub' : 'ההסברים לא מתעדכנים. לחבר שוב', async () => {
+      e.disabled = true;
+      e.textContent = 'התחבר ל-GitHub בחלון שנפתח...';
+      try {
+        await B.library();
+      } catch (x) {
+        e.disabled = false;
+        e.textContent = msg(x).slice(0, 140);
+      }
+    });
+  }
   if (s.behind) {
     const e = add(`ב-GitHub יש ${s.behind === 1 ? 'עדכון אחד' : `${s.behind} עדכונים`}. למשוך`, async () => {
       e.disabled = true;

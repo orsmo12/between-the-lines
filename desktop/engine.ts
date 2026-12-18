@@ -4,6 +4,7 @@ import { existsSync, watch, type FSWatcher } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import * as c from '../core/index';
+import { Library, type LibraryState } from './library';
 import { askClaude, claudeLink, type Link } from './claude';
 import { checkLesson, LESSON_V, lessonRequest, type Lesson } from './lesson';
 
@@ -42,6 +43,8 @@ export interface Sync {
   behind: number;
   watching: boolean;
   reading: boolean;
+  /** הריפו הפרטי עם ההסברים */
+  library: LibraryState;
 }
 interface Growth {
   head: string;
@@ -69,13 +72,17 @@ export class Engine {
   private head = '';
   private bodies = new Map<string, string>();
   private closed = false;
-  sync: Sync = { at: '', last: null, branch: '', remote: 'none', behind: 0, watching: false, reading: false };
+  sync: Sync = { at: '', last: null, branch: '', remote: 'none', behind: 0, watching: false, reading: false, library: 'none' };
   constructor(
     readonly root: string,
     backupDir: string,
     private notify: (what: 'code' | 'status' | 'lessons') => void = () => {},
     private log: (m: string) => void = () => {},
+    private library?: Library,
+    /** עותק ששייך לתוכנה ואף אחד לא עורך בו. רק שם מושכים קוד לבד */
+    private ownCopy = false,
   ) {
+    if (library) this.sync.library = library.state;
     this.store = new c.Store(root, backupDir);
     this.scanner = new c.Scanner(root);
   }
@@ -109,6 +116,7 @@ export class Engine {
     this.prep.auto = !!(await this.store.readCache('prep.json'))?.auto;
     this.prep.limit = this.config.dailyCalls;
     await this.refresh(true);
+    await this.importLibrary().catch((e) => this.log(`הסברים: ${e.message}`));
   }
 
   /** סריקה אחת בכל פעם. קובץ שלא השתנה לא מפורק שוב */
@@ -422,7 +430,8 @@ export class Engine {
   /** מסלולים שמורים לפי מזהים. מסלול שאחת התחנות שלו נמחקה מהקוד לא מוצג */
   private async tours(nodes: { id: string }[]) {
     const at = new Map(nodes.map((n, i) => [n.id, i])),
-      all = (await readFile(join(this.store.dir, 'tours.json'), 'utf8').then(JSON.parse, () => [])) as {
+      mine = (await this.library?.tours()) ?? [],
+      all = (mine.length ? mine : await readFile(join(this.store.dir, 'tours.json'), 'utf8').then(JSON.parse, () => [])) as {
         q: string;
         s: string[];
         r?: string[];
@@ -477,6 +486,52 @@ export class Engine {
         const l = await this.store.readCache(f);
         if (l?.v === LESSON_V) this.keep(f, l);
       }
+  }
+  /**
+   * הסברים שכתב Claude בזמן שבנה. כל הסבר רשום על גרסה מסוימת של הקובץ (blob של git),
+   * וכך יודעים בדיוק אם הפונקציה השתנתה מאז, גם אם שאר הקובץ השתנה.
+   */
+  async importLibrary() {
+    if (!this.library || this.library.state === 'none') return;
+    const files = await this.library.read(this.log),
+      p = this.project,
+      ids = files.flatMap((f) => Object.values(f.parts).map((x) => x?.blob)),
+      blobs = await this.blobs([...new Set(ids.filter((b): b is string => /^[0-9a-f]{40}$/.test(b ?? '')))]),
+      then = new Map<string, c.Unit[]>();
+    const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+    for (const f of files) {
+      const here = p.files.find((x) => x.path === f.file)?.units.filter((u) => u.measured && !isFile(u)) ?? [];
+      if (!here.length) continue;
+      const source = await readFile(join(this.root, f.file), 'utf8'),
+        rows = source.split(/\r?\n/).map(squash);
+      for (const [name, d] of Object.entries(f.parts)) {
+        const u = here.find((x) => x.qname === name);
+        if (!u) continue;
+        try {
+          const lines = (Array.isArray(d.lines) ? d.lines : []).flatMap(({ code, text }) => {
+            const want = squash(String(code)),
+              r = rows.findIndex((row, i) => i >= u.start.row && i <= u.end.row && want && row.includes(want));
+            return r < 0 ? [] : [{ line: r + 1, text }];
+          });
+          const l = checkLesson({ ...d, lines }, u, p, source, parseInt(sha(u.id + u.body).slice(0, 6), 16)),
+            key = `${d.blob}:${f.file}`;
+          if (d.blob && blobs.has(d.blob) && !then.has(key)) then.set(key, c.extract(f.file, blobs.get(d.blob)!).units);
+          const old = then.get(key)?.find((x) => x.qname === name),
+            fresh = old ? old.body === u.body && old.sig === u.sig : lines.length === d.lines.length;
+          if (fresh) this.keep(this.lessonKey(u), l);
+          else if (!this.latest.has(u.id)) this.latest.set(u.id, { ...l, lines: {}, at: '' });
+        } catch (e) {
+          this.log(`הסבר לא תקין, ${f.file} ${name}: ${(e as Error).message}`);
+        }
+      }
+    }
+  }
+  async connectLibrary() {
+    if (!this.library) throw new Error('לא נמצא ריפו של הסברים לפרויקט הזה.');
+    await this.library.connect();
+    this.sync.library = this.library.state;
+    await this.importLibrary();
+    this.notify('code');
   }
   private ready = (u: c.Unit) => this.lessons.has(this.lessonKey(u));
   /** הקוד השתנה מאז שההסבר נכתב? ההסבר הישן נשאר לקריאה, בלי השורות ובלי השאלה */
@@ -715,7 +770,7 @@ export class Engine {
 
   /** git fetch לא נוגע בקבצים של המשתמש. רק ככה יודעים שסוכן בענן דחף קוד */
   async checkRemote(): Promise<boolean> {
-    const was = `${this.sync.remote}${this.sync.behind}`;
+    const was = `${this.sync.remote}${this.sync.behind}${this.sync.library}`;
     if (!(await git(this.root, 'remote').catch(() => '')).trim()) this.sync.remote = 'none';
     else
       try {
@@ -726,7 +781,24 @@ export class Engine {
         this.sync.remote = 'error';
         this.log(`GitHub: ${(e as Error).message}`);
       }
-    return was !== `${this.sync.remote}${this.sync.behind}`;
+    if (
+      this.ownCopy &&
+      this.sync.behind &&
+      !(await git(this.root, 'status', '--porcelain', '--untracked-files=no').catch(() => 'x')).trim()
+    )
+      await this.pull().then(
+        () => this.notify('code'),
+        (e) => this.log(`משיכה אוטומטית: ${e.message}`),
+      );
+    if (this.library && this.library.state !== 'none') {
+      const news = await this.library.pull().catch((e) => (this.log(`הסברים: ${e.message}`), false));
+      this.sync.library = this.library.state;
+      if (news) {
+        await this.importLibrary();
+        if (!this.closed) this.notify('code');
+      }
+    }
+    return was !== `${this.sync.remote}${this.sync.behind}${this.sync.library}`;
   }
   /** רק התקדמות ישרה. אם יש שינויים מקומיים שמתנגשים, git עוצר ושום דבר לא נדרס */
   async pull() {
@@ -737,7 +809,9 @@ export class Engine {
     }
     this.sync.behind = 0;
     await this.refresh();
+    await this.importLibrary(); // קוד חדש, וההסברים שכבר הגיעו אליו
   }
 }
 export { initParsers } from '../core/parse';
 export { checkLesson } from './lesson';
+export { Library } from './library';

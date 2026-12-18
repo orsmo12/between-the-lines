@@ -12,6 +12,7 @@
 - **Every line is real.** A connection is drawn only if a specific line of code proves it, and you can see that file and line.
 - **Explanation first, then one question.** What it does, why it was built that way, and what the alternative was. A wrong answer does not light the cell.
 - **Live sync.** When the code changes, the cells you understood dim, and the new code moves to the front of the queue.
+- **Explanations from the source.** The agent that writes the code also writes why, into a separate private repository. Each one is tied to the exact git version of the function it describes.
 - **Growth replay.** Watch the project grow, commit by commit, from its git history.
 
 ## How it works
@@ -43,7 +44,7 @@ On Windows you can double-click `start.bat`. Explanations by Claude are optional
 
 ## Status
 
-Early version, in active development. The interface is in Hebrew. Next: explanations written by the agent while it builds, stronger checks of understanding, and React support.
+Early version, in active development. The interface is in Hebrew. Next: stronger checks of understanding, and React support.
 
 Designed and directed by [Or Smolarchik](https://github.com/orsmo12), built with Claude Code.
 

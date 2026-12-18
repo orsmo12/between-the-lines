@@ -1,11 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { initParsers } from '../core/index';
 import { Engine } from './engine';
+import { Library } from './library';
+import { execFileSync } from 'node:child_process';
 
 if (process.env.BTL_DATA) app.setPath('userData', process.env.BTL_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -54,6 +56,22 @@ const send = async () => {
 async function open(root: string) {
   const top = await Engine.check(root),
     backup = join(app.getPath('userData'), 'backup', createHash('sha1').update(top).digest('hex').slice(0, 12));
+  const origin = (() => {
+      try {
+        return execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: top, encoding: 'utf8', windowsHide: true });
+      } catch {
+        return '';
+      }
+    })(),
+    at = /github\.com[/:]([\w.-]+)\/([\w.-]+?)(\.git)?\s*$/.exec(origin),
+    packed = existsSync(join(home, 'projects')),
+    library =
+      at &&
+      new Library(
+        join(packed ? home : app.getPath('userData'), 'between-the-lines-data'),
+        `https://github.com/${at[1]}/between-the-lines-data`,
+        at[2],
+      );
   const e = new Engine(
     top,
     backup,
@@ -64,6 +82,8 @@ async function open(root: string) {
           ? win?.webContents.send('status', { sync: e.sync, prep: e.prep, next: e.next(), lessons: e.ready4screen() })
           : void send().catch((x) => log(String(x))),
     log,
+    library || undefined,
+    packed && dirname(top.replaceAll('/', sep)) === join(home, 'projects'),
   );
   await e.open();
   engine?.stop();
@@ -114,6 +134,7 @@ on('lesson', (id: string) => need().lesson(String(id)));
 on('question', (id: string, attempt: number) => need().question(String(id), Math.max(0, Math.trunc(attempt) || 0)));
 on('auto', (v: boolean) => need().setAuto(v === true));
 on('relink', () => need().checkClaude());
+on('library', () => need().connectLibrary());
 on('connect', () => connect());
 on('layout', (l: unknown) => need().saveLayout(l));
 on('pull', async () => {

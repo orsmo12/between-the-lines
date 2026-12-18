@@ -259,3 +259,100 @@ test('התקציב היומי נעצר בלי לקרוא ל-claude', async () =>
     s.done();
   }
 });
+
+test('הסברים מהריפו הפרטי: מתחברים, נקשרים לגרסת הקוד, ומתעדכנים לבד', async () => {
+  const s = await setup(),
+    req2 = req('../dist/engine.cjs'),
+    up = join(s.top, 'data.git'),
+    w = join(s.top, 'w');
+  try {
+    g(s.top, 'init', '-q', '--bare', '-b', 'main', up);
+    g(s.top, 'clone', '-q', up, w);
+    g(w, 'checkout', '-q', '-B', 'main');
+    const blob = g(s.a, 'hash-object', 'one.py').trim(),
+      part = (title, code) => ({
+        blob,
+        title,
+        idea: 'א',
+        why: 'ב',
+        why_known: true,
+        alternative: 'ג',
+        lines: [{ code, text: 'שורה' }],
+        question: { text: 'מה?', answer: 'כן', wrong: ['לא', 'אולי'], because: 'ככה' },
+      }),
+      put = (parts, msg) => {
+        mkdirSync(join(w, 'proj/parts'), { recursive: true });
+        writeFileSync(join(w, 'proj/parts/one.py.json'), JSON.stringify({ file: 'one.py', parts }));
+        g(w, 'add', '.');
+        g(w, 'commit', '-qm', msg);
+        g(w, 'push', '-q', 'origin', 'main');
+      };
+    put({ alpha: part('ראשון', 'return sorted(out'), ghost: part('אין כזה', 'x') }, 'one');
+    const lib = new req2.Library(join(s.top, 'data'), up, 'proj'),
+      e = new Engine(
+        s.a,
+        join(s.top, 'bak2'),
+        () => {},
+        () => {},
+        lib,
+      );
+    await e.open();
+    const at = async (id) => (await e.snapshot()).nodes.find((n) => n.id === id).x;
+    assert.equal(e.sync.library, 'none');
+    await e.connectLibrary();
+    assert.equal((await at(A)).t, 'ראשון');
+    assert.deepEqual((await at(A)).lines, { 7: 'שורה' });
+    const p = join(s.a, 'one.py');
+    writeFileSync(p, '# למעלה\n' + readFileSync(p, 'utf8'));
+    await e.refresh();
+    await e.importLibrary();
+    assert.ok((await at(A)).q, 'שינוי במקום אחר בקובץ לא מיישן הסבר');
+    put({ alpha: part('ראשון', 'return sorted(out'), beta: part('שני', 'total = alpha(items)') }, 'two');
+    await e.checkRemote();
+    assert.equal((await at('one.py::function::beta')).t, 'שני', 'הסבר חדש הגיע לבד');
+    writeFileSync(p, readFileSync(p, 'utf8').replace('* 1 +', '* 4 +'));
+    const fresh = new Engine(
+      s.a,
+      join(s.top, 'bak3'),
+      () => {},
+      () => {},
+      new req2.Library(join(s.top, 'data'), up, 'proj'),
+    );
+    await fresh.open();
+    const x = (await fresh.snapshot()).nodes.find((n) => n.id === A).x;
+    assert.equal(x.old, true, 'הפונקציה עצמה השתנתה, ולכן ההסבר מסומן כישן');
+    assert.equal(x.q, undefined);
+    e.stop();
+    fresh.stop();
+  } finally {
+    s.done();
+  }
+});
+test('משיכה אוטומטית רק בעותק של התוכנה, ורק כשאין בו שינויים', async () => {
+  const s = await setup();
+  try {
+    writeFileSync(join(s.b, 'two.py'), body('delta'));
+    g(s.b, 'add', '.');
+    g(s.b, 'commit', '-qm', 'cloud');
+    g(s.b, 'push', '-q');
+    const e = new Engine(
+      s.a,
+      join(s.top, 'bak4'),
+      () => {},
+      () => {},
+      undefined,
+      true,
+    );
+    await e.open();
+    writeFileSync(join(s.a, 'app.js'), '// שינוי מקומי');
+    await e.checkRemote();
+    assert.equal(e.sync.behind, 1, 'יש שינוי מקומי, לא נוגעים');
+    g(s.a, 'checkout', '-q', 'app.js');
+    await e.checkRemote();
+    assert.equal(e.sync.behind, 0);
+    assert.ok((await e.snapshot()).nodes.some((n) => n.n === 'delta'));
+    e.stop();
+  } finally {
+    s.done();
+  }
+});

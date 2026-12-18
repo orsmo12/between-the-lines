@@ -254,8 +254,15 @@ Object.assign(ctl, {
 });
 /* טבלה קטנה ב-GPU: לכל תא כמה הוא דולק, כמה הוא במוקד והבזק. שינוי מצב לא בונה כלום מחדש */
 let S, tex, goal;
-const U = { st: { value: null }, time: { value: 0 }, day: { value: days.length }, px: { value: 1 }, N: { value: n } };
-const GL = `uniform sampler2D st;uniform float time,day,px,N;vec4 S(float i){return texture2D(st,vec2((i+.5)/N,.5));}`;
+const U = {
+  st: { value: null },
+  time: { value: 0 },
+  day: { value: days.length },
+  px: { value: 1 },
+  N: { value: n },
+  dim: { value: 1 },
+};
+const GL = `uniform sampler2D st;uniform float time,day,px,N,dim;vec4 S(float i){return texture2D(st,vec2((i+.5)/N,.5));}`;
 const mat = (v, f) =>
   new THREE.ShaderMaterial({
     uniforms: U,
@@ -320,7 +327,7 @@ function build() {
         `
 attribute vec3 color;attribute vec4 inf;varying vec3 c;varying float a,l;
 void main(){vec4 s=S(inf.x);l=s.x;float born=smoothstep(0.,6.,day-inf.y+1.);float tw=.88+.12*sin(time*1.7+inf.x*2.4);
- float me=smoothstep(.75,1.,s.w);c=mix(vec3(.24,.28,.35)+color*.26,color*1.25,max(smoothstep(0.,.35,l),me*.55))+vec3(1.)*s.z*.9+color*s.z;a=born*mix(.13,1.,s.y)*mix(.5,1.,max(l,me))*tw;
+ float me=smoothstep(.75,1.,s.w);c=mix(vec3(.24,.28,.35)+color*.26,color*1.25,max(smoothstep(0.,.35,l),me*.55))+vec3(1.)*s.z*.9+color*s.z;a=born*mix(.13*dim,1.,s.y)*mix(.5,1.,max(l,me))*tw;
  vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(px*inf.z*(.020+.012*l+.03*s.z+.05*me)*born/-m.z,1.5,150.);}`,
         `varying vec3 c;varying float a,l;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float core=smoothstep(.42,.28,r),halo=pow(1.-r,2.6);gl_FragColor=vec4(c*(core+halo*(.25+.6*l)),a*(core+halo*.7));}`,
       ),
@@ -362,7 +369,7 @@ void main(){vec4 s=S(inf.x);l=s.x;float born=smoothstep(0.,6.,day-inf.y+1.);floa
       new THREE.LineSegments(
         geo({ position: [P, 3], color: [C, 3], inf: [I, 3] }),
         mat(
-          `attribute vec3 color,inf;varying vec4 c;void main(){vec4 s=S(inf.x);float me=smoothstep(.75,1.,s.w);float born=smoothstep(0.,6.,day-inf.y+1.);c=vec4(mix(vec3(.26,.31,.4)+color*.3,color,max(smoothstep(0.,.35,s.x),me*.7))+s.z*.6,born*inf.z*mix(.07,1.,s.y)*mix(.26,.85,max(s.x,me)));gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+          `attribute vec3 color,inf;varying vec4 c;void main(){vec4 s=S(inf.x);float me=smoothstep(.75,1.,s.w);float born=smoothstep(0.,6.,day-inf.y+1.);c=vec4(mix(vec3(.26,.31,.4)+color*.3,color,max(smoothstep(0.,.35,s.x),me*.7))+s.z*.6,born*inf.z*mix(.07*dim,1.,s.y)*mix(.26,.85,max(s.x,me)));gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
           `varying vec4 c;void main(){gl_FragColor=c;}`,
         ),
       ),
@@ -393,7 +400,7 @@ void main(){vec4 s=S(inf.x);l=s.x;float born=smoothstep(0.,6.,day-inf.y+1.);floa
       new THREE.LineSegments(
         geo({ position: [P, 3], color: [C, 3], inf: [I, 4], b: [J, 1] }),
         mat(
-          `attribute vec3 color;attribute vec4 inf;attribute float b;varying vec3 c;varying float a,t,on;void main(){vec4 p=S(inf.x),q=S(inf.y);float f=min(p.y,q.y),l=min(p.x,q.x),w=min(p.w,q.w)*max(step(.9,p.w),step(.9,q.w));float born=smoothstep(0.,6.,day-b+1.);on=max(step(.2,l)*.5*f,w)*step(.99,born);t=inf.z*1.3-fract(time*.16+inf.w)*1.6+.15;c=mix(vec3(.34,.4,.5),color,max(smoothstep(0.,.3,l),w));a=born*max(mix(.008,.028+.11*l,f*f),w*.55);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+          `attribute vec3 color;attribute vec4 inf;attribute float b;varying vec3 c;varying float a,t,on;void main(){vec4 p=S(inf.x),q=S(inf.y);float f=min(p.y,q.y),l=min(p.x,q.x),w=min(p.w,q.w)*max(step(.9,p.w),step(.9,q.w));float born=smoothstep(0.,6.,day-b+1.);on=max(step(.2,l)*.5*f,w)*step(.99,born);t=inf.z*1.3-fract(time*.16+inf.w)*1.6+.15;c=mix(vec3(.34,.4,.5),color,max(smoothstep(0.,.3,l),w));a=born*max(mix(.008*dim,.028+.11*l,f*f),w*.55);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
           `varying vec3 c;varying float a,t,on;void main(){float s=exp(-t*t*900.)*on;gl_FragColor=vec4(c+s,a+s*.9);}`,
         ),
       ),
@@ -433,8 +440,8 @@ function light() {
     near = at.n !== null && at.tour === null ? new Set([...N[at.n].up, ...N[at.n].down]) : null;
   N.forEach((x, i) => {
     const on = !set || set.has(i);
-    goal[i * 4] = x.t ? 0.5 : at.news && on ? Math.max(0.5, x.v / 4) : x.v / 4;
-    goal[i * 4 + 1] = on ? 1 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
+    goal[i * 4] = x.t ? 0.5 : focus !== null && on ? Math.max(0.75, x.v / 4) : at.news && on ? Math.max(0.5, x.v / 4) : x.v / 4;
+    goal[i * 4 + 1] = on ? 1 : focus !== null ? 0 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
     /* 0.89: הקו אל החלק שנבחר בעץ נדלק, בלי להדליק את שאר הקווים שלו */
     goal[i * 4 + 3] = near ? (i === at.n ? 1 : near.has(i) ? (tab === 'links' && x.id === link ? 0.89 : 0.4) : 0) : 0;
   });
@@ -515,17 +522,28 @@ function crumbs() {
 }
 
 /* מפת הפרויקט: טבעת אחת שהיא 100%. אורך הקשת הוא חלקו של התחום, והחלק המלא שבה הוא מה שהבנת */
-let mapKey = '';
+/* focus = התחום שהעכבר עליו, ברשימה, בטבעת או במוח עצמו. הוא נצבע, וכל השאר נעשה כמעט שקוף */
+let mapKey = '',
+  focus = null,
+  tellMap = () => {};
+const small = () => innerWidth < 1060 || innerHeight < 590;
+let folded = (() => {
+  try {
+    return localStorage.getItem('map') === 'closed';
+  } catch {
+    return false;
+  }
+})();
 function mapBox() {
   const m = $('#map');
   m.hidden = at.a !== null || at.tour !== null || at.news;
-  if (m.hidden) return;
+  if (m.hidden) return void (focus = null);
   const rows = A.map((a, i) => ({ a, i, xs: N.filter((x) => x.a === i && !x.t) }))
       .map((r) => ({ ...r, w: r.xs.reduce((z, x) => z + x.w, 0), s: score(r.xs), p: share(r.xs) }))
       .filter((r) => r.w > 0)
       .sort((a, b) => b.w - a.w),
     all = rows.reduce((z, r) => z + r.w, 0),
-    key = JSON.stringify(rows.map((r) => [r.a.name, r.p, r.s]));
+    key = JSON.stringify([folded, rows.map((r) => [r.a.name, r.p, r.s])]);
   if (key === mapKey) return;
   mapKey = key;
   const C = 2 * Math.PI * 62,
@@ -540,14 +558,27 @@ function mapBox() {
       return `<g data-m="${r.i}" style="--c:${r.a.color}">${arc(len - gap, 'all')}${r.s ? arc(Math.max(2, ((len - gap) * r.s) / 100), 'got') : ''}</g>`;
     })
     .join('');
-  m.innerHTML = `<svg viewBox="0 0 160 160" role="img" aria-label="כמה כל תחום מהווה מהפרויקט"><g transform="rotate(-90 80 80)">${ring}</g></svg><div id="mid"></div><ul>${rows.map((r) => `<li><button data-m="${r.i}" style="--c:${r.a.color}"><i class="dot"></i><span>${esc(r.a.name)}</span><em>${r.p}</em></button></li>`).join('')}</ul>`;
+  m.classList.toggle('folded', folded);
+  m.innerHTML = `<button id="fold" aria-expanded="${!folded}" aria-label="${folded ? 'להציג את מפת הפרויקט' : 'לצמצם את מפת הפרויקט'}" title="${folded ? 'להציג את מפת הפרויקט' : 'לצמצם'}"></button><svg viewBox="0 0 160 160" role="img" aria-label="כמה כל תחום מהווה מהפרויקט"><g transform="rotate(-90 80 80)">${ring}</g></svg><div id="mid"></div><ul>${rows.map((r) => `<li><button data-m="${r.i}" style="--c:${r.a.color}"><i class="dot"></i><span>${esc(r.a.name)}</span><em>${r.p}</em></button></li>`).join('')}</ul>`;
   const tell = (r) => {
     $('#mid').innerHTML = r
       ? `<b>${r.p}</b><span>${r.s ? `הבנת ${pct(r.s)}%` : 'עוד לא התחלת'}</span>`
       : `<b>100%</b><span>כל הפרויקט</span>`;
     m.querySelectorAll('[data-m]').forEach((e) => e.classList.toggle('off', !!r && +e.dataset.m !== r.i));
     at.hits = r ? r.a.ids : null;
+    focus = r ? r.i : null;
     light();
+  };
+  tellMap = (i) => tell(rows.find((z) => z.i === i) ?? null);
+  $('#fold').onclick = () => {
+    folded = !folded;
+    try {
+      localStorage.setItem('map', folded ? 'closed' : 'open');
+    } catch {
+      /* ההעדפה לא תישמר, והמסך עובד כרגיל */
+    }
+    tell(null);
+    mapBox();
   };
   tell(null);
   m.querySelectorAll('[data-m]').forEach((e) => {
@@ -1285,14 +1316,18 @@ function labels() {
   }
   if (at.news) return;
   if (at.a === null)
-    A.forEach((a, i) =>
+    A.forEach((a, i) => {
       add(
         a.c.clone().multiplyScalar(i === 6 || i === 5 ? 1 : 1.3),
         `<b><i class="dot"></i>${esc(a.name)}</b>`,
         () => go({ a: i }),
         a.color,
-      ),
-    );
+      );
+      const l = lbs.at(-1);
+      l.area = i;
+      l.b.onpointerenter = () => tellMap(i);
+      l.b.onpointerleave = () => tellMap(null);
+    });
   else if (at.n !== null)
     near(at.n)
       .slice(0, 6)
@@ -1316,12 +1351,16 @@ const v = V(0, 0, 0),
   };
 function placeLabels() {
   // תווית שמתנגשת באחרת, או יוצאת מהאזור הפנוי, נעלמת
-  const t = $('#tour'),
-    used = t.hidden ? [] : [[t.offsetLeft - 20, t.offsetTop - 10, t.offsetWidth + 40, t.offsetHeight + 40]],
+  // ומה שכבר כתוב על המסך (המסלול, מפת הפרויקט, האחוז) תופס את המקום קודם
+  const used = [$('#tour'), $('#map'), $('#top').firstElementChild]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width)
+      .map((r) => [r.left - 12, r.top - 8, r.width + 24, r.height + 16]),
     slim = innerWidth < 860,
     L = !side.hidden && !slim ? side.offsetLeft + side.offsetWidth + 12 : 6,
     B = innerHeight - (slim && !side.hidden ? innerHeight * 0.54 : $('#time').hidden ? 16 : 100);
-  for (const l of lbs) {
+  const order = focus === null ? lbs : [...lbs].sort((a, b) => (b.area === focus) - (a.area === focus));
+  for (const l of order) {
     const [x, y, z] = proj(l.p),
       w = (l.w ??= l.b.offsetWidth),
       h = (l.h ??= l.b.offsetHeight),
@@ -1345,7 +1384,8 @@ function placeLabels() {
         break;
       }
     }
-    l.b.style.opacity = bad ? 0 : 1;
+    l.b.style.opacity = bad ? 0 : focus !== null && l.area !== focus ? 0.1 : 1;
+    l.b.classList.toggle('hot', focus !== null && l.area === focus);
     l.b.style.pointerEvents = bad ? 'none' : '';
     l.b.style.transform = `translate(${X}px,${Y}px)`;
     if (!bad) used.push([X, Y, w, h]);
@@ -1453,8 +1493,16 @@ function size() {
   cam.updateProjectionMatrix();
 }
 document.fonts?.addEventListener('loadingdone', () => tab === 'links' && at.n !== null && branches());
+/* חלון צר: המפה מתחילה מצומצמת, ואפשר לפתוח אותה מעל המוח */
+if (small()) folded = true;
+let was = small();
 addEventListener('resize', () => {
   size();
+  if (small() && !was) {
+    folded = true;
+    mapBox();
+  }
+  was = small();
   if (tab === 'links' && at.n !== null) branches();
   frameIt();
 });
@@ -1480,6 +1528,7 @@ function frame(ms) {
   offy += (oy - offy) * e;
   cam.setViewOffset(innerWidth, innerHeight, off, offy, innerWidth, innerHeight);
   for (let i = 0; i < S.length; i++) if (i % 4 !== 2) S[i] += (goal[i] - S[i]) * (calm ? 1 : 1 - Math.exp(-dt * 5));
+  U.dim.value += ((focus === null ? 1 : 0.22) - U.dim.value) * (calm ? 1 : 1 - Math.exp(-dt * 7));
   for (let i = 0; i < n; i++) S[i * 4 + 2] = 0;
   /* במסך הבית החלקים שמחכים לך נושמים, כדי שגם מוח כבוי יזמין להתחיל */
   if (live && !calm && at.a === null && at.tour === null && !at.news && D.next?.ids.length && (hint += dt) > 1.1) {

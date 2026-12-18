@@ -103,23 +103,54 @@
       #top > * {
         pointer-events: auto;
       }
-      #pct {
-        font-size: clamp(52px, 8vw, 92px);
-        line-height: 0.95;
-        font-weight: 500;
-        font-variant-numeric: tabular-nums;
-        direction: ltr;
-        text-align: right;
+      #know {
+        margin: 0;
+        font-size: 28px;
+        line-height: 1.2;
+        font-weight: 600;
       }
-      #pct small {
-        font-size: 0.45em;
+      #bar {
+        display: flex;
+        width: min(320px, 60vw);
+        margin-top: 6px;
+      }
+      #bar button {
+        flex: 1 1 0;
+        min-width: 8px;
+        padding: 12px 1.5px;
+        transition: opacity 0.2s;
+      }
+      #bar i {
+        display: block;
+        height: 10px;
+        border-radius: 3px;
+        overflow: hidden;
+        background: color-mix(in srgb, var(--c) 42%, #10141d);
+      }
+      #bar b {
+        display: block;
+        height: 100%;
+        background: var(--c);
+      }
+      #bar button:hover i {
+        outline: 2px solid var(--c);
+      }
+      #bar .off {
+        opacity: 0.28;
       }
       #built {
-        white-space: pre-line;
-        max-width: 30ch;
-        margin: 8px 0 0;
-        font-size: 16px;
+        max-width: 36ch;
+        margin: 0;
+        font-size: 15px;
         line-height: 1.4;
+        color: #c3cad6;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
       }
       #ask {
         width: min(370px, 52vw);
@@ -230,17 +261,11 @@
         scrollbar-color: #ffffff30 transparent;
       }
       #map.folded {
-        width: 64px;
-        height: 64px;
-        padding: 8px;
-        border-radius: 50%;
+        width: auto;
+        padding: 0;
         overflow: hidden;
       }
-      #map.folded svg {
-        width: 48px;
-      }
-      #map.folded ul,
-      #map.folded #mid {
+      #map.folded ul {
         display: none;
       }
       #fold {
@@ -266,9 +291,10 @@
         transform: translateX(2px) rotate(45deg);
       }
       #map.folded #fold {
-        inset: 0;
-        width: 64px;
-        height: 64px;
+        position: static;
+        width: auto;
+        height: 44px;
+        padding: 0 18px;
       }
       #map.folded #fold::before {
         display: none;
@@ -284,50 +310,12 @@
       .lb.hot b {
         font-size: 21px;
       }
-      #map svg {
-        display: block;
-        width: 168px;
-        margin: 0 auto;
-      }
-      #map circle {
-        fill: none;
-        stroke: var(--c);
-        stroke-width: 15;
-      }
-      #map .all {
-        stroke-opacity: 0.42;
-      }
-      #map g[data-m] {
-        cursor: pointer;
-        transition: opacity 0.2s;
-      }
       #map .off {
         opacity: 0.3;
       }
-      #mid {
-        position: absolute;
-        top: 12px;
-        left: 40px;
-        width: 168px;
-        height: 168px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        pointer-events: none;
-        line-height: 1.25;
-      }
-      #mid b {
-        font-size: 26px;
-        font-weight: 500;
-      }
-      #mid span {
-        font-size: 13px;
-        color: var(--soft);
-      }
       #map ul {
         list-style: none;
-        margin: 8px 0 0;
+        margin: 34px 0 0;
         padding: 0;
       }
       #map li button {
@@ -408,6 +396,61 @@
         content: '';
         display: block;
       }
+      .lb.minor b {
+        font-size: 15px;
+        font-weight: 400;
+        color: #c3cad6;
+      }
+      .lb.minor .dot {
+        width: 7px;
+        height: 7px;
+        opacity: 0.75;
+      }
+      /* בתחום השם הגדול כבר כתוב בפינה, והרשימה קצרה. לכן החלונית צרה ומשאירה מקום למוח */
+      @media (min-width: 861px) {
+        #side:has(.area) {
+          width: 360px;
+          bottom: auto;
+          max-height: calc(100vh - 196px);
+        }
+        .area h1 {
+          display: none;
+        }
+        .area p {
+          padding-inline-end: 34px;
+        }
+      }
+      .go.wide {
+        width: 100%;
+        justify-content: center;
+        margin-top: 12px;
+      }
+      #side .mid {
+        margin-top: 6px;
+        text-align: center;
+      }
+      .files {
+        margin-top: 14px;
+      }
+      .ls.files button {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 5px 12px;
+        min-height: 50px;
+      }
+      .files i {
+        grid-column: 1 / 3;
+        display: block;
+        height: 5px;
+        border-radius: 3px;
+        overflow: hidden;
+        background: color-mix(in srgb, var(--hue) 45%, #10141d);
+      }
+      .files i b {
+        display: block;
+        height: 100%;
+        background: var(--hue);
+      }
       .lb:hover b {
         text-decoration: underline;
       }
@@ -427,7 +470,8 @@
     </style>
     <div id="top">
       <div>
-        <div id="pct" aria-live="polite">0<small>%</small></div>
+        <h2 id="know"></h2>
+        <div id="bar"></div>
         <p id="built"></p>
         <p id="demo">רמות ההבנה לדוגמה</p>
         <button id="learn" class="go" hidden></button>
@@ -1198,15 +1242,11 @@
           display: none;
         }
         .open #time,
-        .open #built {
+        .open #top > div:first-child {
           display: none;
         }
         #top {
           padding: 14px 16px;
-        }
-        #built {
-          font-size: 14px;
-          max-width: 21ch;
         }
         #time {
           padding: 10px 16px 14px;
@@ -1232,9 +1272,6 @@
           right: 16px;
           bottom: 100px;
           width: calc(100vw - 32px);
-        }
-        .open #pct {
-          font-size: 40px;
         }
       }
     </style>

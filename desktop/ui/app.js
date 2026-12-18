@@ -47,6 +47,11 @@ if (!D) {
 }
 $('#load').textContent = 'טוען את המוח...';
 const base = (p) => p.split('/').pop();
+/* שם הקובץ בשפה פשוטה, אם נכתב לו כזה */
+const fname = (f) => {
+  const h = N.find((x) => x.f === f && !x.n)?.h;
+  return h ? esc(h) : ltr(base(f));
+};
 let A, N, E, days, week, T, n;
 let seed = 7;
 const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -495,6 +500,7 @@ function go(next, keep, open = 'why') {
   tab = open;
   link = null;
   wide = {};
+  allFiles = false;
   if (open !== 'links') trail = [];
   panel();
   crumbs();
@@ -522,11 +528,11 @@ function crumbs() {
   };
   add('כל המוח', () => go({}));
   add(A[at.a].name, at.f && (() => go({ a: at.a })));
-  if (at.f) add(base(at.f), at.n !== null && (() => go({ f: at.f })));
+  if (at.f) add(N.find((x) => x.f === at.f && !x.n)?.h ?? base(at.f), at.n !== null && (() => go({ f: at.f })));
   else if (at.n !== null) add(N[at.n].n);
 }
 
-/* מפת הפרויקט: טבעת אחת שהיא 100%. אורך הקשת הוא חלקו של התחום, והחלק המלא שבה הוא מה שהבנת */
+/* פס התחומים: כל הפס הוא 100%. אורך הקטע הוא חלקו של התחום, והחלק הבהיר שבו הוא מה שהבנת. הרשימה לידו היא המקרא */
 /* focus = התחום שהעכבר עליו, ברשימה, בטבעת או במוח עצמו. הוא נצבע, וכל השאר נעשה כמעט שקוף */
 let mapKey = '',
   focus = null,
@@ -539,39 +545,72 @@ let folded = (() => {
     return false;
   }
 })();
+const byArea = () =>
+  A.map((a, i) => ({ a, i, xs: N.filter((x) => x.a === i && !x.t) }))
+    .map((r) => ({ ...r, w: r.xs.reduce((z, x) => z + x.w, 0), s: score(r.xs, now), p: share(r.xs) }))
+    .filter((r) => r.w > 0)
+    .sort((a, b) => b.w - a.w);
+/* הפינה: כמה חלקים הבנת, ופס התחומים. האחוז קטן, כי בהתחלה הוא כמעט לא זז. בתוך תחום היא מדברת רק עליו */
+let cornerKey = '';
+function corner() {
+  const a = focus ?? (at.tour === null ? at.a : null),
+    rows = byArea(),
+    r = rows.find((z) => z.i === a),
+    c = N.filter((x) => !x.t && x.b <= now && x.v >= 2).length,
+    all = rows.reduce((z, x) => z + x.w, 0),
+    built =
+      live && D.debt && now >= days.length
+        ? ` ${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}.` : 'השבוע לא נבנה קוד חדש.'}`
+        : '',
+    head = r ? r.a.name : c ? `הבנת כבר ${parts(c)}` : 'אפשר להתחיל',
+    line = r
+      ? `${r.p} מהפרויקט. ${r.s ? `הבנת ממנו ${pct(r.s)}%` : 'עוד לא התחלת כאן'}.`
+      : `${pct(score(N, now))}% מהפרויקט.${built}`,
+    key = JSON.stringify([a, head, line, rows.map((z) => [z.w, z.s])]);
+  if (key === cornerKey) return;
+  cornerKey = key;
+  $('#know').textContent = head;
+  $('#built').textContent = line;
+  const b = $('#bar');
+  if (b.children.length !== rows.length)
+    b.replaceChildren(
+      ...rows.map((z) => {
+        const e = document.createElement('button');
+        e.innerHTML = '<i><b></b></i>';
+        e.onpointerenter = e.onfocus = () => tellMap(z.i);
+        e.onpointerleave = e.onblur = () => tellMap(null);
+        e.onclick = () => go({ a: z.i });
+        return e;
+      }),
+    );
+  rows.forEach((z, i) => {
+    const e = b.children[i];
+    e.style.cssText = `--c:${z.a.color};flex-grow:${(100 * z.w) / all}`;
+    e.firstChild.firstChild.style.width = z.s ? `max(4px, ${z.s}%)` : '0';
+    e.classList.toggle('off', !!r && z.i !== r.i);
+    e.setAttribute('aria-label', `${z.a.name}, ${z.p} מהפרויקט`);
+  });
+}
 function mapBox() {
   const m = $('#map');
   m.hidden = at.a !== null || at.tour !== null || at.news || !!at.dec;
-  if (m.hidden) return void (focus = null);
-  const rows = A.map((a, i) => ({ a, i, xs: N.filter((x) => x.a === i && !x.t) }))
-      .map((r) => ({ ...r, w: r.xs.reduce((z, x) => z + x.w, 0), s: score(r.xs), p: share(r.xs) }))
-      .filter((r) => r.w > 0)
-      .sort((a, b) => b.w - a.w),
-    all = rows.reduce((z, r) => z + r.w, 0),
+  if (m.hidden) {
+    focus = null;
+    tellMap = () => {};
+    mapKey = '';
+    return corner();
+  }
+  const rows = byArea(),
     key = JSON.stringify([folded, rows.map((r) => [r.a.name, r.p, r.s])]);
-  if (key === mapKey) return;
+  if (key === mapKey) return corner();
   mapKey = key;
-  const C = 2 * Math.PI * 62,
-    gap = 3;
-  let from = 0;
-  const ring = rows
-    .map((r) => {
-      const len = (C * r.w) / all,
-        at = -(from + gap / 2),
-        arc = (v, c) => `<circle r="62" cx="80" cy="80" class="${c}" stroke-dasharray="${v} ${C}" stroke-dashoffset="${at}"/>`;
-      from += len;
-      return `<g data-m="${r.i}" style="--c:${r.a.color}">${arc(len - gap, 'all')}${r.s ? arc(Math.max(2, ((len - gap) * r.s) / 100), 'got') : ''}</g>`;
-    })
-    .join('');
   m.classList.toggle('folded', folded);
-  m.innerHTML = `<button id="fold" aria-expanded="${!folded}" aria-label="${folded ? 'להציג את מפת הפרויקט' : 'לצמצם את מפת הפרויקט'}" title="${folded ? 'להציג את מפת הפרויקט' : 'לצמצם'}"></button><svg viewBox="0 0 160 160" role="img" aria-label="כמה כל תחום מהווה מהפרויקט"><g transform="rotate(-90 80 80)">${ring}</g></svg><div id="mid"></div><ul>${rows.map((r) => `<li><button data-m="${r.i}" style="--c:${r.a.color}"><i class="dot"></i><span>${esc(r.a.name)}</span><em>${r.p}</em></button></li>`).join('')}</ul>`;
+  m.innerHTML = `<button id="fold" aria-expanded="${!folded}">${folded ? 'תחומים' : '<span class="sr">לצמצם את רשימת התחומים</span>'}</button><ul>${rows.map((r) => `<li><button data-m="${r.i}" style="--c:${r.a.color}"><i class="dot"></i><span>${esc(r.a.name)}</span><em>${r.p}</em></button></li>`).join('')}</ul>`;
   const tell = (r) => {
-    $('#mid').innerHTML = r
-      ? `<b>${r.p}</b><span>${r.s ? `הבנת ${pct(r.s)}%` : 'עוד לא התחלת'}</span>`
-      : `<b>100%</b><span>כל הפרויקט</span>`;
-    m.querySelectorAll('[data-m]').forEach((e) => e.classList.toggle('off', !!r && +e.dataset.m !== r.i));
     at.hits = r ? r.a.ids : null;
     focus = r ? r.i : null;
+    m.querySelectorAll('[data-m]').forEach((e) => e.classList.toggle('off', !!r && +e.dataset.m !== r.i));
+    corner();
     light();
   };
   tellMap = (i) => tell(rows.find((z) => z.i === i) ?? null);
@@ -610,6 +649,9 @@ let quiz = null,
 let link = null,
   wide = {},
   trail = [];
+/* בתחום מוצגים קודם הקבצים הגדולים. השאר בלחיצה */
+const TOP = 5;
+let allFiles = false;
 function panel() {
   const owed = live && at.news,
     open = owed || !!at.dec || (at.a !== null && !(at.tour !== null && !at.deep));
@@ -627,15 +669,21 @@ function panel() {
     const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${s ? `הבנת ${pct(s)}%` : 'עוד לא התחלת כאן'}</p><p class="part"><b>${share(xs)}</b> מכל הפרויקט</p>`;
     if (at.f) {
       const h = xs.find((x) => !x.n);
-      side.innerHTML = `<header>${close}<h1>${ltr(base(at.f))}</h1><p>${esc(sub(h ?? {}) || 'עוד אין תיאור לקובץ הזה.')}</p>${bar}</header><div id="body">${contents(at.f)}</div>`;
+      side.innerHTML = `<header>${close}<h1>${fname(at.f)}</h1>${h?.h ? `<p class="soft">${ltr(base(at.f))}</p>` : ''}<p>${esc(sub(h ?? {}) || 'עוד אין תיאור לקובץ הזה.')}</p>${bar}</header><div id="body">${contents(at.f)}</div>`;
     } else {
       const fs = [...new Set(xs.filter((x) => !x.t).map((x) => x.f))]
-        .map((f) => {
-          const q = xs.filter((x) => x.f === f);
-          return { f, p: share(q), d: sub(q.find((x) => !x.n) ?? {}), s: score(q), w: q.reduce((z, x) => z + x.w, 0) };
-        })
-        .sort((a, b) => b.w - a.w);
-      side.innerHTML = `<header>${close}<h1>${esc(A[at.a].name)}</h1><p>${esc(A[at.a].text)}</p>${bar}</header><div id="body">${A[at.a].brain ? `<p class="soft">במוח: ${esc(A[at.a].brain)}</p>` : ''}<h2>הקבצים, לפי החלק שלהם בפרויקט</h2><ul class="ls">${fs.map((x) => `<li><button data-f="${esc(x.f)}"><span>${ltr(base(x.f))}<small>${esc(x.d)}</small></span><em>${x.p}<small>${x.s ? `הבנת ${pct(x.s)}%` : ''}</small></em></button></li>`).join('')}</ul></div>`;
+          .map((f) => {
+            const q = xs.filter((x) => x.f === f);
+            return { f, p: share(q), d: sub(q.find((x) => !x.n) ?? {}), s: score(q), w: q.reduce((z, x) => z + x.w, 0) };
+          })
+          .sort((a, b) => b.w - a.w),
+        place = new Map(fs.map((x, i) => [x.f, i])),
+        first = xs
+          .filter((x) => x.x && !x.x.old && x.v < 2 && !x.no)
+          .sort((a, b) => place.get(a.f) - place.get(b.f) || b.w - a.w)[0],
+        rest = fs.length - TOP,
+        shown = allFiles || rest < 2 ? fs : fs.slice(0, TOP);
+      side.innerHTML = `<header class="area">${close}<h1>${esc(A[at.a].name)}</h1><p>${esc(A[at.a].text)}</p></header><div id="body">${first ? `<button class="go wide" data-n="${esc(first.id)}">${s ? 'להמשיך' : 'להתחיל כאן'}</button><p class="soft mid">${esc(first.x.t)}</p>` : ''}<ul class="ls files">${shown.map((x) => `<li><button data-f="${esc(x.f)}" title="${esc(x.d)}"><span>${fname(x.f)}</span><em>${x.p}</em><i style="width:${(100 * x.w) / fs[0].w}%"><b style="width:${x.s}%"></b></i></button></li>`).join('')}</ul>${shown.length < fs.length ? `<button class="txt" data-all>עוד ${rest} קבצים קטנים</button>` : ''}</div>`;
     }
   } else {
     const x = N[at.n],
@@ -1058,6 +1106,10 @@ side.onclick = (e) => {
     return branches();
   }
   if (b.dataset.f) return go({ f: b.dataset.f });
+  if ('all' in b.dataset) {
+    allFiles = true;
+    return panel();
+  }
   if (b.dataset.l) {
     side.querySelectorAll('.src .on').forEach((y) => y.classList.remove('on'));
     b.classList.add('on');
@@ -1406,10 +1458,13 @@ function labels() {
       .forEach((i) => add(pos[i], nm(N[i]), () => go({ n: i }), A[N[i].a].color, 'n'));
   else if (!at.f) {
     const fs = [...new Set(A[at.a].ids.filter((i) => !N[i].t).map((i) => N[i].f))]
-      .map((f) => [f, N.filter((x) => x.f === f).map((x) => x.i)])
-      .sort((a, b) => b[1].length - a[1].length)
-      .slice(0, 7);
-    fs.forEach(([f, ids]) => add(mid(ids), `<b>${ltr(base(f))}</b>`, () => go({ f }), A[at.a].color));
+      .map((f) => [f, N.filter((x) => x.f === f)])
+      .map(([f, xs]) => [f, xs.map((x) => x.i), xs.reduce((z, x) => z + x.w, 0)])
+      .sort((a, b) => b[2] - a[2])
+      .slice(0, TOP);
+    fs.forEach(([f, ids], i) =>
+      add(mid(ids), `<b><i class="dot"></i>${fname(f)}</b>`, () => go({ f }), A[at.a].color, i ? 'minor' : ''),
+    );
   } else
     N.filter((x) => x.f === at.f && x.n)
       .sort((a, b) => !!b.x - !!a.x || b.w - a.w)
@@ -1525,14 +1580,7 @@ function setDay(x) {
   U.day.value = x >= days.length ? days.length + 9 : x;
   t.value = x;
   mapBox();
-  const k = N.filter((y) => !y.t && y.b <= x).length;
   $('#day').textContent = he(days[Math.min(days.length - 1, Math.floor(x))]);
-  $('#built').textContent =
-    at.news && !live
-      ? `${N.filter((y) => !y.t && y.m >= week).length} חלקים השתנו מאז ${he(days[week])}.`
-      : live && D.debt && x >= days.length
-        ? `מהפרויקט כבר הבנת.\n${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}, ${D.debt.paid ? `הבנת ${D.debt.paid}` : 'אפשר להתחיל מהם'}.` : 'השבוע לא נבנה קוד חדש.'}`
-        : `מהפרויקט כבר הבנת.\n${((z) => (z === 1 ? 'חלק אחד' : `${z} חלקים`))(N.filter((y) => y.b <= x && y.v).length)} מתוך ${k}.`;
   if (!run && at.a === null) labels();
 }
 t.oninput = () => {
@@ -1594,7 +1642,7 @@ function frame(ms) {
     if (fly.t === 1) fly = null;
   }
   const slim = innerWidth < 860,
-    ox = slim ? 0 : !side.hidden ? -235 : at.tour !== null ? 210 : 0,
+    ox = slim ? 0 : !side.hidden ? -(side.offsetWidth + 22) / 2 + 30 : at.tour !== null ? 210 : 0,
     oy = side.hidden || !slim ? (at.tour !== null && !at.deep && slim ? innerHeight * 0.12 : 0) : innerHeight * 0.25,
     e = calm ? 1 : 1 - Math.exp(-dt * 6);
   off += (ox - off) * e;
@@ -1622,10 +1670,6 @@ function frame(ms) {
       setDay(days.length);
     } else setDay(x);
   }
-  const s = score(N, now);
-  shown += (s - shown) * (calm ? 1 : 1 - Math.exp(-dt * 4));
-  const h = `${(Math.abs(s - shown) < 0.004 ? s : shown).toFixed(1)}<small>%</small>`;
-  if ($('#pct').innerHTML !== h) $('#pct').innerHTML = h;
   ctl.update();
   cam.updateMatrixWorld();
   placeLabels();

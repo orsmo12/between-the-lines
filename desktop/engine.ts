@@ -365,6 +365,7 @@ export class Engine {
         id: u.id,
         n: isFile(u) ? '' : u.qname,
         f: u.file,
+        ...(isFile(u) && this.names.has(u.file) ? { h: this.names.get(u.file) } : {}),
         a: areaOf.get(u.file),
         w: +(p.weights.get(u.id) ?? 0).toFixed(4),
         b: g.birth[u.id] ?? now,
@@ -580,6 +581,7 @@ export class Engine {
   private lessons = new Map<string, Lesson>();
   private latest = new Map<string, Lesson>();
   private about = new Map<string, string>();
+  private names = new Map<string, string>();
   private keep(name: string, l: Lesson) {
     this.lessons.set(name, l);
     const o = this.latest.get(l.id);
@@ -606,6 +608,9 @@ export class Engine {
       then = new Map<string, c.Unit[]>();
     const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
     this.about = new Map(files.flatMap((f) => (typeof f.about === 'string' ? [[f.file, f.about.trim()] as const] : [])));
+    this.names = new Map(
+      files.flatMap((f) => (typeof f.name === 'string' && f.name.trim() ? [[f.file, f.name.trim()] as const] : [])),
+    );
     for (const f of files) {
       const here = p.files.find((x) => x.path === f.file)?.units.filter((u) => u.measured && !isFile(u)) ?? [];
       if (!here.length) continue;

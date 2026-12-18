@@ -17,6 +17,8 @@ export interface Part {
 }
 export interface SourceFile {
   file: string;
+  /** שם קצר בשפה פשוטה, עד 5 מילים */
+  name?: string;
   /** משפט על הקובץ כולו */
   about?: string;
   parts: Record<string, Part>;

@@ -532,24 +532,21 @@ function panel() {
   side.scrollTop = 0;
   const close = '<button id="x" aria-label="חזרה רמה אחת">×</button>';
   if (owed) return debtPanel(close);
-  const rows = (xs) =>
-    `<ul class="ls">${xs.map((x) => `<li><button data-n="${esc(x.id)}"><span>${nm(x)}</span><em>${x.t ? 'טבלה' : x.ch ? 'השתנה' : LV[x.v]}</em></button></li>`).join('')}</ul>`;
   if (at.n === null) {
     const xs = at.f ? N.filter((x) => x.f === at.f) : A[at.a].ids.map((i) => N[i]),
       s = score(xs);
     const bar = `<div class="lv" role="img" aria-label="${pct(s)}%">${Array.from({ length: 20 }, (_, i) => `<i class="${i < s / 5 ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${pct(s)}% דולק אצלך</p>`;
     if (at.f) {
-      const h = xs.find((x) => !x.n),
-        fs = xs.filter((x) => x !== h).sort((a, b) => !!b.x - !!a.x || b.w - a.w);
-      side.innerHTML = `${close}<h1>${ltr(base(at.f))}</h1><p>${esc(sub(h ?? {}) || 'עוד אין תיאור לקובץ הזה.')}</p>${bar}<h2>מה יש בפנים</h2>${rows(fs.slice(0, 40))}`;
+      const h = xs.find((x) => !x.n);
+      side.innerHTML = `<header>${close}<h1>${ltr(base(at.f))}</h1><p>${esc(sub(h ?? {}) || 'עוד אין תיאור לקובץ הזה.')}</p>${bar}</header><div id="body">${contents(at.f)}</div>`;
     } else {
       const fs = [...new Set(xs.filter((x) => !x.t).map((x) => x.f))]
         .map((f) => {
           const q = xs.filter((x) => x.f === f);
-          return { f, s: score(q), w: q.reduce((z, x) => z + x.w, 0) };
+          return { f, d: sub(q.find((x) => !x.n) ?? {}), s: score(q), w: q.reduce((z, x) => z + x.w, 0) };
         })
         .sort((a, b) => b.w - a.w);
-      side.innerHTML = `${close}<h1>${esc(A[at.a].name)}</h1><p>${esc(A[at.a].text)}</p>${bar}${A[at.a].brain ? `<p class="soft">במוח: ${esc(A[at.a].brain)}</p>` : ''}<h2>הקבצים, מהחשוב ביותר</h2><ul class="ls">${fs.map((x) => `<li><button data-f="${esc(x.f)}"><span>${ltr(base(x.f))}</span><em>${pct(x.s)}%</em></button></li>`).join('')}</ul>`;
+      side.innerHTML = `<header>${close}<h1>${esc(A[at.a].name)}</h1><p>${esc(A[at.a].text)}</p>${bar}</header><div id="body">${A[at.a].brain ? `<p class="soft">במוח: ${esc(A[at.a].brain)}</p>` : ''}<h2>הקבצים, מהחשוב ביותר</h2><ul class="ls">${fs.map((x) => `<li><button data-f="${esc(x.f)}"><span>${ltr(base(x.f))}<small>${esc(x.d)}</small></span><em>${pct(x.s)}%</em></button></li>`).join('')}</ul></div>`;
     }
   } else {
     const x = N[at.n],
@@ -591,7 +588,7 @@ function panel() {
     const body = {
       why: () =>
         k
-          ? `<p class="lead">${esc(k.idea)}</p>${old ? '<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>' : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>${old ? ask : ''}`
+          ? `<p class="lead">${esc(k.idea)}</p>${k.ex ? `<div class="ex"><h2>לדוגמה</h2><p>${esc(k.ex)}</p></div>` : ''}${old ? '<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>' : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>${old ? ask : ''}`
           : `<p class="lead">${esc(sub(x) || 'עוד אין הסבר לחלק הזה, וגם אין הערה בקוד.')}</p>${ask}`,
       code: () =>
         `${k && Object.keys(k.lines).length ? `<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>` : ''}${src}`,
@@ -615,6 +612,68 @@ function panel() {
     if (tab === 'links') branches();
     if (tab === 'test') test(x);
   }
+}
+/* מה יש בקובץ, לפי מי שמפעיל את מי. כל פונקציה מופיעה פעם אחת, מתחת למי שהכי קרוב לנקודת הכניסה */
+const SHARED = 4;
+let opened = {};
+function contents(f) {
+  const xs = N.filter((x) => x.f === f && x.n),
+    ids = new Set(xs.map((x) => x.i));
+  if (!xs.length) return '<p class="soft">אין כאן פונקציות גדולות, ולכן הקובץ נלמד כחלק אחד.</p>';
+  const calls = new Map(xs.map((x) => [x.i, new Set(x.down.filter((i) => ids.has(i)))])),
+    users = new Map(xs.map((x) => [x.i, 0]));
+  /* מתודה שייכת למחלקה שלה, גם אם אף אחד לא קורא לה */
+  for (const x of xs) {
+    const c = x.n.includes('.') && xs.find((y) => y.n === x.n.slice(0, x.n.lastIndexOf('.')));
+    if (c) calls.get(c.i).add(x.i);
+  }
+  for (const s of calls.values()) for (const i of s) users.set(i, users.get(i) + 1);
+  const order = (a, b) => !!N[b].x - !!N[a].x || N[b].w - N[a].w,
+    shared = [...ids].filter((i) => users.get(i) >= SHARED).sort((a, b) => users.get(b) - users.get(a)),
+    kids = new Map([...ids].map((i) => [i, []])),
+    seen = new Set(shared);
+  const spread = (from) => {
+    const todo = from.filter((i) => !seen.has(i) || shared.includes(i));
+    todo.forEach((i) => seen.add(i));
+    while (todo.length) {
+      const i = todo.shift();
+      for (const k of [...calls.get(i)].sort(order))
+        if (!seen.has(k)) {
+          seen.add(k);
+          kids.get(i).push(k);
+          todo.push(k);
+        }
+    }
+  };
+  const size = (i) => 1 + kids.get(i).reduce((n, k) => n + size(k), 0),
+    tops = [...ids].filter((i) => !users.get(i));
+  spread(tops);
+  spread(shared);
+  /* פונקציות שקוראות זו לזו במעגל, בלי כניסה מבחוץ */
+  for (const i of [...ids].sort(order))
+    if (!seen.has(i)) {
+      tops.push(i);
+      spread([i]);
+    }
+  const busy = tops.filter((i) => kids.get(i).length).sort((a, b) => !!N[b].x - !!N[a].x || size(b) - size(a)),
+    alone = tops.filter((i) => !kids.get(i).length).sort(order),
+    all = xs.length <= 14;
+  const item = (i, first) => {
+    const x = N[i],
+      ks = kids.get(i),
+      open = opened[x.id] ?? (all || !!first),
+      note = x.ch ? 'השתנה מאז שהבנת' : x.x ? x.x.t : sub(x);
+    return `<li><div class="row" style="--c:${A[x.a].color}">${ks.length ? `<button class="fold" data-fold="${esc(x.id)}" aria-expanded="${open}" aria-label="${open ? 'לסגור' : 'לפתוח'} את מה ש-${esc(x.n)} מפעיל"></button>` : '<s></s>'}<button class="leaf" data-n="${esc(x.id)}"><i class="v${x.v}"></i><span>${id(x)}${note ? `<small>${esc(note)}</small>` : ''}</span></button></div>${ks.length && open ? `<ul>${ks.map((k) => item(k)).join('')}</ul>` : ''}</li>`;
+  };
+  const part = (h, why, is, f) =>
+    is.length
+      ? `<h2>${h}</h2><p class="soft">${why}</p><ul class="in tree">${is.map((i, n) => item(i, f && !n)).join('')}</ul>`
+      : '';
+  return (
+    part('מה מפעיל את מה', 'מתחת לכל פונקציה: מי שהיא מפעילה בתוך הקובץ.', busy, true) +
+    part('כלי עזר', `כל אחד מהם משמש לפחות ${SHARED} פונקציות כאן.`, shared) +
+    part(busy.length || shared.length ? 'עומדות לבד' : 'מה יש בפנים', 'לא מפעילות אף פונקציה אחרת בקובץ.', alone)
+  );
 }
 /* מימין מי שמשתמש בחלק, באמצע החלק עצמו, ומשמאל במה הוא נעזר. כל ענף הוא שורה אמיתית בקוד */
 /* בעץ מופיעים השמות מהקוד, כדי שיתאימו לשורה שמוכיחה את הקשר. השם בעברית מתחת */
@@ -760,7 +819,7 @@ async function test(x) {
       if (r.q) return showQ(auto(r.q), 'review');
       quiz = { bug: r.bug, kind: 'review', left: 2 };
       return stage(
-        `<h2>מצא את הבאג</h2><p class="lead">שתלנו טעות אחת בעותק של הקוד. לחץ על השורה השגויה.</p>${x.x ? `<p class="soft">תזכורת: ${esc(x.x.idea)}</p>` : ''}<div class="src" role="group" aria-label="הקוד עם הטעות">${r.bug.code.map((t, i) => `<button data-b="${i}" class="plain"><u>${x.l + i}</u><span>${esc(t) || ' '}</span></button>`).join('')}</div><p id="say" role="status"></p>`,
+        `<h2>מצא את הבאג</h2><p class="lead">שתלנו טעות אחת בעותק של הקוד.${r.bug.cut ? ' זה קטע מתוך פונקציה ארוכה.' : ''} לחץ על השורה השגויה.</p>${x.x ? `<p class="soft">תזכורת: ${esc(x.x.idea)}</p>` : ''}<div class="src" role="group" aria-label="הקוד עם הטעות">${r.bug.code.map((t, i) => `<button data-b="${i}" class="plain"><u>${x.l + r.bug.from + i}</u><span>${esc(t) || ' '}</span></button>`).join('')}</div><p id="say" role="status"></p>`,
       );
     }
     /* אחרי טעות כבר ראית את התשובה, ולכן הניסיון הבא הוא שאלה אחרת, מתוך הקוד */
@@ -820,6 +879,12 @@ side.onclick = (e) => {
   if (b.dataset.n) {
     const i = N.findIndex((y) => y.id === b.dataset.n);
     return i >= 0 && go({ n: i });
+  }
+  if (b.dataset.fold) {
+    opened[b.dataset.fold] = b.getAttribute('aria-expanded') !== 'true';
+    $('#body').innerHTML = contents(at.f);
+    side.querySelector(`[data-fold="${CSS.escape(b.dataset.fold)}"]`)?.focus({ preventScroll: true });
+    return;
   }
   if (b.dataset.k) {
     link = b.dataset.k;

@@ -19,6 +19,17 @@ const git = (cwd: string, ...args: string[]) =>
     ),
   );
 const sha = (s: string) => createHash('sha1').update(s).digest('hex');
+/** שתי השורות הראשונות של ההערה בקוד, בלי קווי קישוט כמו ═════ */
+const plain = (doc: string) =>
+  doc
+    .replace(/[═─━=*_~#-]{3,}/g, ' ')
+    .split('\n')
+    .filter((l) => l.trim())
+    .slice(0, 2)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 230);
 const isFile = (u: c.Unit) => u.kind === 'file' || u.kind === 'opaque';
 const EMPTY: Growth = { head: '', key: '', days: [], birth: {}, last: {}, turns: {} };
 const PALETTE = ['#ff6f61', '#39d0ff', '#ffcf3f', '#6fe38f', '#ff67c8', '#6d9bff', '#ffa24a', '#b79bff'];
@@ -357,7 +368,7 @@ export class Engine {
         w: +(p.weights.get(u.id) ?? 0).toFixed(4),
         b: g.birth[u.id] ?? now,
         m: l && l[0] === u.body ? l[1] : now,
-        d: u.doc.split('\n').slice(0, 2).join(' ').slice(0, 230),
+        d: (isFile(u) && this.about.get(u.file)) || plain(u.doc),
         l: u.start.row + 1,
         k: isFile(u)
           ? ''
@@ -541,6 +552,7 @@ export class Engine {
   private lessonKey = (u: c.Unit) => `lesson-${sha(`${LESSON_V}|${u.id}|${u.sig}|${u.body}`).slice(0, 20)}.json`;
   private lessons = new Map<string, Lesson>();
   private latest = new Map<string, Lesson>();
+  private about = new Map<string, string>();
   private keep(name: string, l: Lesson) {
     this.lessons.set(name, l);
     const o = this.latest.get(l.id);
@@ -566,6 +578,7 @@ export class Engine {
       blobs = await this.blobs([...new Set(ids.filter((b): b is string => /^[0-9a-f]{40}$/.test(b ?? '')))]),
       then = new Map<string, c.Unit[]>();
     const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+    this.about = new Map(files.flatMap((f) => (typeof f.about === 'string' ? [[f.file, f.about.trim()] as const] : [])));
     for (const f of files) {
       const here = p.files.find((x) => x.path === f.file)?.units.filter((u) => u.measured && !isFile(u)) ?? [];
       if (!here.length) continue;
@@ -609,6 +622,7 @@ export class Engine {
     return {
       t: l.title,
       idea: l.idea,
+      ex: l.ex,
       why: l.why,
       whyKnown: l.whyKnown,
       alt: l.alt,

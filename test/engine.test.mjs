@@ -279,6 +279,7 @@ test('הסברים מהריפו הפרטי: מתחברים, נקשרים לגר�
         blob,
         title,
         idea: 'א',
+        example: 'נכנס 1, יוצא 2',
         why: 'ב',
         why_known: true,
         alternative: 'ג',
@@ -287,7 +288,7 @@ test('הסברים מהריפו הפרטי: מתחברים, נקשרים לגר�
       }),
       put = (parts, msg) => {
         mkdirSync(join(w, 'proj/parts'), { recursive: true });
-        writeFileSync(join(w, 'proj/parts/one.py.json'), JSON.stringify({ file: 'one.py', parts }));
+        writeFileSync(join(w, 'proj/parts/one.py.json'), JSON.stringify({ file: 'one.py', about: 'על הקובץ', parts }));
         g(w, 'add', '.');
         g(w, 'commit', '-qm', msg);
         g(w, 'push', '-q', 'origin', 'main');
@@ -305,6 +306,9 @@ test('הסברים מהריפו הפרטי: מתחברים, נקשרים לגר�
     const at = async (id) => (await e.snapshot()).nodes.find((n) => n.id === id).x;
     assert.equal(e.sync.library, 'none');
     await e.connectLibrary();
+    const seen = (await e.snapshot()).nodes;
+    assert.equal(seen.find((n) => n.f === 'one.py' && !n.n).d, 'על הקובץ', 'תיאור הקובץ מגיע מההסברים');
+    assert.equal(seen.find((n) => n.id === A).x.ex, 'נכנס 1, יוצא 2');
     assert.equal((await at(A)).t, 'ראשון');
     assert.deepEqual((await at(A)).lines, { 7: 'שורה' });
     const p = join(s.a, 'one.py');
@@ -400,6 +404,26 @@ test('תא מהשיטה הישנה, בלי תאריך, חוזר לבדיקה ל�
     const a = await s.e.answer(A, 'review', true, new Date('2026-12-02T12:00:00'));
     assert.equal(a.level, 3, 'הרמה הזו מוצדקת רק עכשיו');
     assert.ok(a.due > '2026-12-08');
+  } finally {
+    await s.done();
+  }
+});
+test('מצא את הבאג עובד גם בפונקציה ארוכה, על קטע רציף מתוכה', async () => {
+  const s = await setup();
+  try {
+    await core.initParsers(fileURLToPath(new URL('../dist', import.meta.url)));
+    const src =
+      'def long(a, b):\n' +
+      Array.from({ length: 90 }, (_, i) => (i % 30 === 10 ? '    if a and b:\n        a += 2' : `    x${i} = a`)).join('\n');
+    const u = core.extract('f.py', src).units.find((x) => x.name === 'long'),
+      real = src.split('\n');
+    for (let i = 0; i < 8; i++) {
+      const b = core.plant(u, src, i);
+      assert.ok(b.code.length <= 40);
+      assert.equal(b.code[b.row], b.now);
+      assert.equal(real[b.from + b.row], b.was);
+      assert.equal(b.code.filter((l, k) => l !== real[b.from + k]).length, 1);
+    }
   } finally {
     await s.done();
   }

@@ -1,9 +1,12 @@
 import type { Unit } from './types';
 
-/** פונקציה עם טעות אחת שנשתלה בה. row נספר מתחילת הפונקציה */
+/** פונקציה, או קטע ממנה, עם טעות אחת שנשתלה. row נספר מתחילת הקטע */
 export interface Bug {
   code: string[];
   row: number;
+  /** כמה שורות מתחילת הפונקציה דילגנו. בפונקציה ארוכה מוצג רק קטע */
+  from: number;
+  cut: boolean;
   was: string;
   now: string;
 }
@@ -41,6 +44,9 @@ const JS: Rule[] = [
   [/\breturn false\b/, 'false', 'true'],
 ];
 /** שורה שמחליטה משהו. טעות בה משנה את ההתנהגות, ולא רק פרט */
+/* מעל 70 שורות מציגים רק קטע. אף אחד לא קורא 110 שורות כדי למצוא טעות אחת */
+const LONG = 70,
+  PART = 40;
 const DECIDES = /^\s*(if|elif|else if|while|return|for)\b|\bif ?\(|\bif\b|\.filter\(|continue$/;
 
 /** מחרוזות והערות מוחלפות בתו שלא תואם לשום דפוס, באותו אורך. לא שותלים טעות בטקסט */
@@ -82,9 +88,9 @@ function mask(lines: string[], py: boolean): string[] {
 export function plant(u: Unit, source: string, seed: number): Bug | null {
   const code = source.split(/\r?\n/).slice(u.start.row, u.end.row + 1),
     py = u.file.endsWith('.py');
-  if ((u.kind !== 'function' && u.kind !== 'method') || code.length < 4 || code.length > 70) return null;
+  if ((u.kind !== 'function' && u.kind !== 'method') || code.length < 4) return null;
   const seen = mask(code, py),
-    all: Omit<Bug, 'code'>[] = [];
+    all: Omit<Bug, 'code' | 'from' | 'cut'>[] = [];
   seen.forEach((m, row) => {
     if (!row || code[row].length > 170) return;
     for (const [find, from, to] of py ? PY : JS) {
@@ -98,5 +104,9 @@ export function plant(u: Unit, source: string, seed: number): Bug | null {
   const main = all.filter((b) => DECIDES.test(seen[b.row])),
     from = main.length ? main : all,
     b = from[seed % from.length];
-  return { ...b, code: code.map((l, i) => (i === b.row ? b.now : l)) };
+  // פונקציה ארוכה: קטע שהטעות נמצאת במקום אחר בו בכל פעם, כדי שהמקום לא יסגיר
+  const cut = code.length > LONG,
+    start = cut ? Math.max(0, Math.min(b.row - 6 - (seed % 22), code.length - PART)) : 0,
+    part = cut ? code.slice(start, start + PART) : code;
+  return { ...b, row: b.row - start, from: start, cut, code: part.map((l, i) => (i === b.row - start ? b.now : l)) };
 }

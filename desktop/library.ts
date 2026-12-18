@@ -8,6 +8,7 @@ export interface Part {
   blob?: string;
   title: string;
   idea: string;
+  example?: string;
   why: string;
   why_known: boolean;
   alternative: string;
@@ -16,6 +17,8 @@ export interface Part {
 }
 export interface SourceFile {
   file: string;
+  /** משפט על הקובץ כולו */
+  about?: string;
   parts: Record<string, Part>;
 }
 export type LibraryState = 'none' | 'ok' | 'error';

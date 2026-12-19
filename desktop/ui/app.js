@@ -4,6 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { turn } from '../../core/level';
+import { cells, wire } from '../../look/cells.js';
 
 const $ = (s) => document.querySelector(s),
   esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
@@ -267,43 +269,8 @@ const U = {
   N: { value: n },
   dim: { value: 1 },
 };
-const GL = `uniform sampler2D st;uniform float time,day,px,N,dim;vec4 S(float i){return texture2D(st,vec2((i+.5)/N,.5));}`;
-const mat = (v, f) =>
-  new THREE.ShaderMaterial({
-    uniforms: U,
-    vertexShader: GL + v,
-    fragmentShader: f,
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-    blending: THREE.AdditiveBlending,
-  });
-const geo = (o) => {
-  const g = new THREE.BufferGeometry();
-  for (const k in o) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(o[k][0]), o[k][1]));
-  return g;
-};
-const rgb = (i) => A[N[i].a].rgb,
-  flat = (xs) => xs.flatMap((v) => [v.x, v.y, v.z]);
+const rgb = (i) => A[N[i].a].rgb;
 
-/* כל מה שמצויר נבנה מהקוד: תא = פונקציה, קובץ או טבלה. קו = קשר אחד שיש לו שורה בקוד */
-const arc = (a, b) => {
-  const d = a.distanceTo(b);
-  let h = Math.sin(a.x * 91.7 + b.y * 47.3 + a.z * 13.1) * 43758.5;
-  const r = () => {
-    h = Math.abs(Math.sin(h * 1.3 + 2.1) * 43758.5) % 1;
-    return h - 0.5;
-  };
-  return new THREE.QuadraticBezierCurve3(
-    a,
-    a
-      .clone()
-      .lerp(b, 0.5)
-      .lerp(V(0, 0.02, 0), Math.min(0.45, d * 0.22))
-      .add(V(r(), r(), r()).multiplyScalar(d * 0.18)),
-    b,
-  );
-};
 let world = null;
 function build() {
   if (world) {
@@ -321,96 +288,7 @@ function build() {
   tex = new THREE.DataTexture(S, n, 1, THREE.RGBAFormat, THREE.FloatType);
   U.st.value = tex;
   U.N.value = n;
-  world.add(
-    new THREE.Points(
-      geo({
-        position: [flat(pos), 3],
-        color: [N.flatMap((x, i) => rgb(i).toArray()), 3],
-        inf: [N.flatMap((x) => [x.i, x.b, x.t ? 2.1 : 0.55 + Math.sqrt(x.w) * 1.25, 0]), 4],
-      }),
-      mat(
-        `
-attribute vec3 color;attribute vec4 inf;varying vec3 c;varying float a,l;
-void main(){vec4 s=S(inf.x);l=s.x;float born=smoothstep(0.,6.,day-inf.y+1.);float tw=.88+.12*sin(time*1.7+inf.x*2.4);
- float me=smoothstep(.75,1.,s.w);c=mix(vec3(.24,.28,.35)+color*.26,color*1.25,max(smoothstep(0.,.35,l),me*.55))+vec3(1.)*s.z*.9+color*s.z;a=born*mix(.13*dim,1.,s.y)*mix(.5,1.,max(l,me))*tw;
- vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=clamp(px*inf.z*(.020+.012*l+.03*s.z+.05*me)*born/-m.z,1.5,150.);}`,
-        `varying vec3 c;varying float a,l;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float core=smoothstep(.42,.28,r),halo=pow(1.-r,2.6);gl_FragColor=vec4(c*(core+halo*(.25+.6*l)),a*(core+halo*.7));}`,
-      ),
-    ),
-  );
-  /* הסעיפים של התא הם תחילת הקשרים שלו, אחד לכל קשר. תא בלי קשרים נשאר נקודה */
-  {
-    const P = [],
-      C = [],
-      I = [];
-    for (const [a, b] of E)
-      for (const [i, q] of [
-        [a, arc(pos[a], pos[b])],
-        [b, arc(pos[a], pos[b])],
-      ]) {
-        const len = q.getLength(),
-          reach = Math.min(0.5, (0.075 + 0.05 * Math.sqrt(N[i].w)) / len),
-          m = 7,
-          c = rgb(i),
-          side = V(0, 0, 0)
-            .copy(q.getTangent(0.5))
-            .cross(V(0.3, 1, 0.2))
-            .normalize(),
-          amp = Math.min(0.009, len * 0.03);
-        const pt = (s) => {
-          const u = (reach * s) / m,
-            p = q.getPoint(i === a ? u : 1 - u);
-          return p.addScaledVector(side, amp * Math.sin(s * 1.9 + a) * Math.sin((Math.PI * s) / m));
-        };
-        for (let s = 0; s < m; s++) {
-          P.push(...pt(s), ...pt(s + 1));
-          C.push(...c, ...c);
-          const w = Math.max(N[a].b, N[b].b),
-            z = Math.min(1, Math.sqrt(7 / (N[i].up.length + N[i].down.length)));
-          I.push(i, w, z * (1 - (s / m) * 0.85), i, w, z * (1 - ((s + 1) / m) * 0.85));
-        }
-      }
-    world.add(
-      new THREE.LineSegments(
-        geo({ position: [P, 3], color: [C, 3], inf: [I, 3] }),
-        mat(
-          `attribute vec3 color,inf;varying vec4 c;void main(){vec4 s=S(inf.x);float me=smoothstep(.75,1.,s.w);float born=smoothstep(0.,6.,day-inf.y+1.);c=vec4(mix(vec3(.26,.31,.4)+color*.3,color,max(smoothstep(0.,.35,s.x),me*.7))+s.z*.6,born*inf.z*mix(.07*dim,1.,s.y)*mix(.26,.85,max(s.x,me)));gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          `varying vec4 c;void main(){gl_FragColor=c;}`,
-        ),
-      ),
-    );
-  }
-  {
-    const P = [],
-      C = [],
-      I = [],
-      J = [],
-      K = 14;
-    for (const [a, b] of E) {
-      const q = arc(pos[a], pos[b]).getPoints(K),
-        r = (a * 7.31 + b * 3.17) % 9;
-      for (let s = 0; s < K; s++)
-        for (const t of [s, s + 1]) {
-          P.push(...q[t]);
-          C.push(
-            ...rgb(a)
-              .clone()
-              .lerp(rgb(b), t / K),
-          );
-          I.push(a, b, t / K, r);
-          J.push(Math.max(N[a].b, N[b].b));
-        }
-    }
-    world.add(
-      new THREE.LineSegments(
-        geo({ position: [P, 3], color: [C, 3], inf: [I, 4], b: [J, 1] }),
-        mat(
-          `attribute vec3 color;attribute vec4 inf;attribute float b;varying vec3 c;varying float a,t,on;void main(){vec4 p=S(inf.x),q=S(inf.y);float f=min(p.y,q.y),l=min(p.x,q.x),w=min(p.w,q.w)*max(step(.9,p.w),step(.9,q.w));float born=smoothstep(0.,6.,day-b+1.);on=max(step(.2,l)*.5*f,w)*step(.99,born);t=inf.z*1.3-fract(time*.16+inf.w)*1.6+.15;c=mix(vec3(.34,.4,.5),color,max(smoothstep(0.,.3,l),w));a=born*max(mix(.008*dim,.028+.11*l,f*f),w*.55);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          `varying vec3 c;varying float a,t,on;void main(){float s=exp(-t*t*900.)*on;gl_FragColor=vec4(c+s,a+s*.9);}`,
-        ),
-      ),
-    );
-  }
+  world.add(...cells(U, N, E, pos, rgb));
 }
 build();
 const comp = new EffectComposer(renderer),
@@ -635,6 +513,9 @@ function mapBox() {
 /* החלונית: הרעיון, הסיבה, החלופה, השורות. ורק בסוף שאלה אחת */
 const LV = ['עוד לא הכרת', 'קראת', 'ענית נכון', 'מצאת את הבאג', 'זוכר לאורך זמן'];
 const isDue = (x) => x.v >= 2 && !x.ch && !!x.due && +new Date(x.due) <= Date.now();
+/* סימן אחד לכל תחנה, אותו דבר במחשב ובטלפון */
+const MARK = { new: 'חדש', read: 'קראת, עוד לא ענית', miss: 'טעית, שווה לנסות שוב', done: 'הבנת', due: 'הגיע הזמן לחזור' };
+const mark = (x) => (isDue(x) ? 'due' : x.v >= 2 ? 'done' : x.miss ? 'miss' : x.v ? 'read' : 'new');
 const when = (d) => {
   const n = Math.ceil((+new Date(d) - Date.now()) / 864e5);
   return n <= 1 ? 'מחר' : n === 2 ? 'בעוד יומיים' : `בעוד ${n} ימים`;
@@ -716,7 +597,7 @@ function panel() {
         ? 'בחרת לא ללמוד את החלק הזה'
         : due
           ? `${LV[x.v]}. הגיע הזמן לבדוק שוב`
-          : `${LV[x.v]}${x.v >= 2 && x.due ? `. הבדיקה הבאה ${when(x.due)}` : ''}`;
+          : `${x.miss && x.v < 2 ? 'טעית בשאלה, ועוד לא ענית נכון' : LV[x.v]}${x.v >= 2 && x.due ? `. הבדיקה הבאה ${when(x.due)}` : ''}`;
     const tabs = [
       ['why', 'הסבר'],
       ['code', 'קוד'],
@@ -994,6 +875,7 @@ const showQ = (q, kind) => {
   quiz = { ...q, kind };
   stage(
     `<h2>שאלה אחת</h2><p class="lead">${esc(q.q)}</p>${q.o.map((o, i) => `<button class="opt" data-o="${i}">${esc(o)}</button>`).join('')}`,
+    `<button class="go alt" data-tab="why">לקרוא שוב את ההסבר</button>${at.tour !== null ? '<button class="go alt" data-on>לדלג</button>' : ''}`,
   );
 };
 const auto = (q) => ({ q: q.text, o: q.options, a: q.answer, because: q.why });
@@ -1012,7 +894,9 @@ async function test(x) {
       );
     }
     /* אחרי טעות כבר ראית את התשובה, ולכן הניסיון הבא הוא שאלה אחרת, מתוך הקוד */
-    if (x.x && !x.x.old && !missed.has(x.id)) return showQ(x.x, 'question');
+    if (!x.v && x.x) keepRead(x);
+    const which = turn(x.miss, !!x.x?.again);
+    if (x.x && !x.x.old && which) return showQ(which === 'second' ? x.x.again : x.x, 'question');
     const q = live && (await B.question(x.id, (tries[x.id] = (tries[x.id] ?? -1) + 1)));
     if (!here()) return;
     q
@@ -1159,8 +1043,13 @@ side.onclick = (e) => {
     return setTimeout(() => answer(x, 'review', ok, '', bug), calm ? 0 : 700);
   }
 };
-const tries = {},
-  missed = new Set();
+const tries = {};
+/* הגעת לשאלה? אז קראת את ההסבר, וזה נשמר גם אם תצא באמצע */
+function keepRead(x) {
+  x.v = 1;
+  light();
+  if (live) B.answer(x.id, 'read', true).catch((e) => console.error(e));
+}
 const onward = () => {
   if (at.tour === null) return go({});
   at.deep = false;
@@ -1178,7 +1067,7 @@ async function answer(x, kind, ok, because = '', bug = null) {
     } catch (e) {
       return stage(`<p role="alert">${esc(msg(e))}</p>`);
     }
-  if (kind === 'question') ok ? missed.delete(x.id) : missed.add(x.id);
+  x.miss = r.miss;
   x.v = r.level;
   x.due = r.due;
   if (ok) x.ch = false;
@@ -1194,17 +1083,17 @@ async function answer(x, kind, ok, because = '', bug = null) {
   const more = ok
     ? `${d > 0.004 ? `הבנת עוד ${d.toFixed(2)}% מהפרויקט. ` : ''}${x.due ? `נבדוק שוב ${when(x.due)}${x.v === 2 ? ', הפעם עם "מצא את הבאג"' : ''}.` : ''}`
     : kind === 'review'
-      ? 'זה קורה. נחזור על זה מחר.'
-      : 'קרא שוב בנחת, ואז תגיע שאלה אחרת.';
+      ? 'נשאל שוב מחר.'
+      : 'אפשר לקרוא שוב, ואז תגיע שאלה אחרת.';
   stage(
-    `<p class="won${ok ? ' yes' : ''}">${head}</p>${bug ? `<p>השורה המקורית:</p><pre class="line">${esc(bug.was.trim())}</pre><p>מה ששתלנו:</p><pre class="line bad">${esc(bug.now.trim())}</pre>` : because ? `<p class="lead">${esc(because)}</p>` : ''}<p class="soft">${more}</p>`,
+    `<p class="won${ok ? ' yes' : ''}">${head}</p>${bug ? `<p>השורה המקורית:</p><pre class="line">${esc(bug.was.trim())}</pre><p>מה ששתלנו:</p><pre class="line bad">${esc(bug.now.trim())}</pre>` : because ? `<p class="lead">${esc(because)}</p>` : ''}<p class="soft">${live ? 'נשמר. ' : ''}${more}</p>`,
     ok || kind === 'review'
       ? `<button class="go" data-on>${at.tour !== null ? (at.stop < T[at.tour].s.length - 1 ? 'לחלק הבא' : 'לסיים') : 'חזרה למוח'}</button>`
-      : '<button class="go" data-tab="why">לקרוא שוב</button>',
+      : `<button class="go" data-tab="why">לקרוא שוב</button>${at.tour !== null ? '<button class="go alt" data-on>להמשיך הלאה</button>' : ''}`,
   );
   const bar = side.querySelector('.lv');
   bar?.querySelectorAll('i').forEach((e, i) => e.classList.toggle('on', i < x.v));
-  if (bar) bar.nextElementSibling.textContent = LV[x.v];
+  if (bar) bar.nextElementSibling.textContent = x.miss && x.v < 2 ? MARK.miss : LV[x.v];
 }
 const mk = (t, f, alt) => {
   const b = document.createElement('button');
@@ -1214,23 +1103,6 @@ const mk = (t, f, alt) => {
   return b;
 };
 
-/* מסלול: שאלה אחת שעוברת בין תאים, לפי הסדר שבו הקוד רץ. האור הולך רק על קשרים אמיתיים, גם אם צריך לעבור דרך תא ביניים */
-function route(a, b) {
-  const from = new Map([[a, -1]]),
-    todo = [a];
-  while (todo.length && !from.has(b)) {
-    const i = todo.shift();
-    for (const k of [...N[i].down, ...N[i].up])
-      if (!from.has(k)) {
-        from.set(k, i);
-        todo.push(k);
-      }
-  }
-  if (!from.has(b)) return null;
-  const out = [];
-  for (let i = b; i >= 0; i = from.get(i)) out.unshift(i);
-  return out;
-}
 let via = [];
 function startTour(k) {
   at.tour = k;
@@ -1243,39 +1115,7 @@ function trace() {
   const k = at.tour;
   if (path3) scene.remove(path3);
   path3 = new THREE.Group();
-  via = [];
-  const s = T[k].s,
-    r = T[k].r ?? s,
-    legs = [];
-  /* כל קטע יודע בין אילו תחנות הוא, כדי שרק הדרך לתחנה הבאה תהיה מוארת */
-  let k0 = 0;
-  r.slice(1).forEach((b, i) => {
-    const w = route(r[i], b);
-    w?.slice(1).forEach((y, z) => legs.push([w[z], y, k0]));
-    if (w) via.push(...w);
-    if (b === s[k0 + 1]) k0++;
-  });
-  const m = (i, k) => {
-    const mine = legs.map((l, j) => [l[2], j]).filter((l) => l[0] === k);
-    return new THREE.ShaderMaterial({
-      uniforms: { ...U, at: { value: i - mine[0][1] }, all: { value: mine.length }, on: { value: 0 } },
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexShader: 'varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:
-        'uniform float time,at,all,on;varying float u;void main(){float g=(at+u)/all,d=(g-fract(time*.35)*1.3+.15)*all,s=exp(-d*d*14.)*step(.9,on);gl_FragColor=vec4(vec3(.85,.9,1.)*(on*.45+s*1.5),1.);}',
-    });
-  };
-  legs.forEach(([a, b, k], i) => {
-    const real = N[a].down.includes(b),
-      q = real ? arc(pos[a], pos[b]) : arc(pos[b], pos[a]);
-    const c = real ? q : new THREE.QuadraticBezierCurve3(q.v2, q.v1, q.v0),
-      t = new THREE.Mesh(new THREE.TubeGeometry(c, 40, 0.0013, 6), m(i, k));
-    t.userData = { k, ends: [a, b] };
-    path3.add(t);
-  });
+  via = wire(path3, U, N, pos, T[k].s, T[k].r);
   scene.add(path3);
 }
 /* התחנה הנוכחית, הבאה, והדרך ביניהן */
@@ -1326,9 +1166,9 @@ function drawTour() {
   const now = T[at.tour].now,
     head = now
       ? `<p class="soft">${isDue(x) ? 'חזרה' : 'חדש'}, ${esc(A[x.a].name)}</p>`
-      : `<div class="steps" aria-hidden="true">${s.map((_, i) => `<i class="${i === at.stop ? 'on' : i < at.stop ? 'past' : ''}"></i>`).join('')}</div><p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} תחנה ${at.stop + 1} מתוך ${s.length}</p>`;
-  b.innerHTML = `${head}<h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>${last ? '' : `<p class="soft">אחר כך: ${nm(N[s[at.stop + 1]])}</p>`}`;
-  b.append(...(T[at.tour].now ? [deep, next] : [next, deep]).map((f, i) => f(!!i)));
+      : `<div class="steps" aria-hidden="true">${s.map((_, i) => `<i class="${i === at.stop ? 'on ' : ''}${mark(N[s[i]])}"></i>`).join('')}</div><p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} תחנה ${at.stop + 1} מתוך ${s.length}</p>`;
+  b.innerHTML = `${head}<h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p class="mark ${mark(x)}">${MARK[mark(x)]}</p><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>${last ? '' : `<p class="soft">אחר כך: ${nm(N[s[at.stop + 1]])}</p>`}`;
+  b.append(...(T[at.tour].now ? [deep, next] : x.v >= 2 && !isDue(x) ? [next, deep] : [deep, next]).map((f, i) => f(!!i)));
   if (at.stop) b.append(mk('אחורה', () => step(-1), true));
 }
 
@@ -1427,7 +1267,7 @@ function labels() {
       .forEach(([i, k]) => {
         add(
           pos[i],
-          `<i class="num${k === cur ? ' on' : k < cur ? ' past' : ''}">${T[at.tour].now ? '' : k + 1}</i>${k === cur ? `<b>${cur || T[at.tour].now ? 'אתה כאן' : 'מתחילים כאן'}</b>` : k === cur + 1 ? `<span>${nm(N[i])}</span>` : ''}`,
+          `<i class="num${k === cur ? ' on' : k < cur ? ' past' : ''} ${mark(N[i])}">${T[at.tour].now ? '' : k + 1}</i>${k === cur ? `<b>${cur || T[at.tour].now ? 'אתה כאן' : 'מתחילים כאן'}</b>` : k === cur + 1 ? `<span>${nm(N[i])}</span>` : ''}`,
           () => {
             at.stop = k;
             step(0);

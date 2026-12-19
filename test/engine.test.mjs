@@ -529,6 +529,7 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
             alternative: 'ד',
             lines: [{ code: 'return sorted(out', text: 'שורה' }],
             question: { text: 'מה?', answer: 'כן', wrong: ['לא', 'אולי'], because: 'ככה' },
+            again: { text: 'ומה אז?', answer: 'גם', wrong: ['לא', 'אולי'], because: 'ככה' },
           },
         },
       }),
@@ -617,6 +618,20 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
     assert.deepEqual(ph.brain.routes[0].p, ['א', 'ב', 'ג']);
     assert.ok(!JSON.stringify(ph.brain).includes('httpx.post'), 'קוד בלי הסבר לא נשלח');
 
+    assert.equal(p().x.again.q, 'ומה אז?', 'השאלה השנייה מגיעה לטלפון');
+
+    /* קריאה וטעות נשמרות ועוברות למחשב, ולא רק תשובה נכונה */
+    const node = async () => (await e.snapshot()).nodes.find((n) => n.id === A);
+    ph.answer(p(), 'read', true);
+    ph.answer(p(), 'question', false);
+    assert.equal(ph.saved().k, 'wait');
+    await ph.busy;
+    assert.deepEqual([p().v, p().miss.n, ph.saved().s], [1, 1, 'נשמר']);
+    await e.syncPhone();
+    assert.deepEqual([(await node()).v, (await node()).miss.n], [1, 1], 'הטעות מסומנת גם במחשב');
+    await ph.run();
+    assert.deepEqual([ph.mine.length, p().v, p().miss.n], [0, 1, 1], 'הסימן חזר מהמחשב');
+
     offline = true;
     ph.answer(p(), 'question', true);
     await ph.busy;
@@ -625,14 +640,15 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
     offline = false;
     await ph.run();
     assert.equal(ph.status().s, 'נשמר');
-    assert.equal(await level(), 0);
+    assert.equal(p().miss, undefined, 'תשובה נכונה מוחקת את סימן הטעות');
+    assert.equal(await level(), 1);
     await e.syncPhone();
     assert.equal(await level(), 2, 'המחשב קלט');
     await e.syncPhone();
     const log = readFileSync(join(s.a, '.between-the-lines/events.jsonl'), 'utf8')
       .split('\n')
       .filter((l) => l.includes('"phone"'));
-    assert.equal(log.length, 1, 'אותה תשובה לא נספרת פעמיים');
+    assert.equal(log.length, 3, 'אותה תשובה לא נספרת פעמיים');
     await ph.run();
     assert.equal(ph.mine.length, 0);
     assert.equal(ph.status().s, 'מעודכן');
@@ -684,4 +700,16 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
     await e?.stop();
     await s.done();
   }
+});
+
+test('אחרי טעות מגיעה השאלה השנייה, ואחרי שתיים מחכים למחר', () => {
+  const { turn, missed } = core,
+    d = (t) => new Date(`2026-12-19T${t}:00`);
+  assert.equal(turn(undefined, true), 'first');
+  const a = missed(undefined, d('14:00'));
+  assert.equal(turn(a, true, d('14:01')), 'second');
+  assert.equal(turn(a, false, d('14:01')), null, 'אין שאלה שנייה: לא חוזרים על שאלה שהתשובה שלה כבר הוצגה');
+  const b = missed(a, d('14:05'));
+  assert.equal(turn(b, true, d('23:00')), null);
+  assert.equal(turn(b, true, new Date('2026-12-20T09:00:00')), 'first');
 });

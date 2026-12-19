@@ -1,4 +1,4 @@
-import { nextDue, nextLevel } from '../core/level';
+import { missed, nextDue, nextLevel } from '../core/level';
 
 /* הכול נשמר רק במכשיר הזה. המפתח נשלח רק ל-api.github.com */
 const KEY = { token: 'btl.token', where: 'btl.where', brain: 'btl.brain', mine: 'btl.mine', fresh: 'btl.fresh' };
@@ -201,6 +201,14 @@ export class Sync {
     if (sent) return { k: 'ok', s: 'נשמר', l: `${n(sent)} שמורות ב-GitHub. המחשב יספור אותן כשהתוכנה תהיה פתוחה.` };
     return { k: 'ok', s: 'מעודכן', l: 'הטלפון והמחשב רואים אותו דבר.' };
   }
+  /** מה קרה לתשובה האחרונה. מוצג מתחתיה, כדי שלא תצטרך לנחש אם היא נשמרה */
+  saved() {
+    const x = this.last;
+    if (!x || x.sent || !this.mine.includes(x)) return { k: 'ok', s: 'נשמר' };
+    if (this.error === 'offline') return { k: 'wait', s: 'נשמר בטלפון. יישלח כשתחזור הרשת' };
+    if (this.error) return { k: 'wait', s: 'נשמר בטלפון. השליחה נכשלה, וננסה שוב' };
+    return { k: 'wait', s: 'נשמר בטלפון, נשלח...' };
+  }
   /** המצב שמוצג: מה שהמחשב שלח, ועליו התשובות שנענו כאן מאז */
   parts() {
     const out = this.brain.parts.map((p) => ({ ...p })),
@@ -211,6 +219,16 @@ export class Sync {
       const t = new Date(x.t),
         due = p.v >= 2 && !!p.due && +new Date(p.due) <= +t,
         was = p.v;
+      /* קריאה חוזרת לא משנה חלק שכבר הבנת */
+      if (x.kind === 'read') {
+        p.v = Math.max(1, was);
+        continue;
+      }
+      if (x.kind === 'question' && !x.ok) {
+        p.miss = missed(p.miss, t);
+        continue;
+      }
+      delete p.miss;
       p.v = nextLevel(was, x.kind, x.ok, due, !!p.old);
       if (p.v >= 2 && (x.kind === 'review' || x.ok) && (p.v !== was || due || !p.due)) {
         p.due = nextDue(p.v, t);
@@ -222,6 +240,7 @@ export class Sync {
   answer(p, kind, ok) {
     this.mine.push({ e: crypto.randomUUID(), t: new Date().toISOString(), id: p.id, kind, ok, b: p.b });
     write(KEY.mine, this.mine);
+    this.last = this.mine.at(-1);
     void this.run().then(() => dispatchEvent(new Event('synced')));
   }
 }

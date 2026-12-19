@@ -22,3 +22,20 @@ export function nextLevel(was: number, kind: Kind3, ok: boolean, due: boolean, o
 /** מתי לבדוק שוב: מחר, בעוד שבוע, או בעוד 45 יום */
 export const nextDue = (level: number, now = new Date()) =>
   level === 2 ? tomorrow(now) : new Date(+now + (level === 3 ? 7 : 45) * 864e5).toISOString();
+
+/** טעות בשאלה. at = מתי, n = כמה פעמים מאז התשובה הנכונה האחרונה */
+export interface Miss {
+  at: string;
+  n: number;
+}
+export const missed = (m: Miss | undefined, now = new Date()): Miss => ({ at: now.toISOString(), n: (m?.n ?? 0) + 1 });
+/**
+ * איזו שאלה מגיעה עכשיו. אחרי טעות כבר ראית את התשובה, ולכן באותו יום מגיעה רק השאלה השנייה, אם נכתבה כזו.
+ * null = מחכים למחר.
+ */
+export function turn(m: Miss | undefined, second: boolean, now = new Date()): 'first' | 'second' | null {
+  if (!m) return 'first';
+  const other = m.n % 2 === 1 && second;
+  if (+new Date(tomorrow(new Date(m.at))) <= +now) return other ? 'second' : 'first';
+  return other ? 'second' : null;
+}

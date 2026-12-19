@@ -90,6 +90,8 @@ export interface NodeRecord {
   attempts: number;
   /** מתי לבדוק שוב. הבנה שלא בודקים אותה נשחקת */
   due?: string;
+  /** טעית בשאלה, ועוד לא ענית עליה נכון */
+  miss?: { at: string; n: number };
   note?: string;
 }
 export interface LearnState {

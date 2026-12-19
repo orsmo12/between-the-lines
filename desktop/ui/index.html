@@ -359,8 +359,11 @@
         color: #0b0d12;
         box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 30%, transparent);
       }
-      .lb .num.past {
-        opacity: 0.45;
+      .lb .num.done:not(.on) {
+        background: color-mix(in srgb, var(--c) 55%, #07090f);
+      }
+      .lb .num.miss:not(.on) {
+        border-color: #ffa24a;
       }
       .steps {
         display: flex;
@@ -374,11 +377,30 @@
         border-radius: 3px;
         background: #ffffff26;
       }
-      .steps .past {
-        background: color-mix(in srgb, var(--hue) 45%, transparent);
+      .steps .read {
+        background: color-mix(in srgb, var(--hue) 40%, #ffffff26);
+      }
+      .steps .done,
+      .steps .due {
+        background: var(--hue);
+      }
+      .steps .miss {
+        background: #ffa24a;
       }
       .steps .on {
-        background: var(--hue);
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+      #tour .mark {
+        font-size: 15px;
+        color: var(--soft);
+      }
+      #tour .mark.done,
+      #tour .mark.due {
+        color: var(--hue);
+      }
+      #tour .mark.miss {
+        color: #ffcf8f;
       }
       #side .part {
         margin-top: 2px;
@@ -828,6 +850,17 @@
         margin: 0;
         width: 100%;
         justify-content: center;
+      }
+      #side footer .go + .go {
+        margin-top: 8px;
+      }
+      /* בשאלה שני הכפתורים המשניים בשורה אחת, כדי לא להסתיר תשובות */
+      #side footer:has(> .alt:first-child) {
+        display: flex;
+        gap: 8px;
+      }
+      #side footer > .alt:first-child + .go {
+        margin-top: 0;
       }
       .lead {
         font-size: 18px;

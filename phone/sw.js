@@ -1,5 +1,5 @@
 /* רק הקבצים של האפליקציה. ההסברים וההתקדמות נשמרים בנפרד, ולא עוברים כאן */
-const SHELL = 'btl-1';
+const SHELL = 'btl-2';
 const FILES = ['./', './app.js', './app.css', './fonts.css', './icon.svg', './manifest.webmanifest'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)));

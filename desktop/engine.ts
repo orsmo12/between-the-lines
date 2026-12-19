@@ -37,7 +37,7 @@ interface PhoneAnswer {
   e: string;
   t: string;
   id: string;
-  kind: 'question' | 'review';
+  kind: c.Kind3;
   ok: boolean;
   b: string;
 }
@@ -49,7 +49,7 @@ export function parseAnswers(text: string): PhoneAnswer[] {
       const x = JSON.parse(l);
       if (
         [x.e, x.t, x.id, x.b].every((v) => typeof v === 'string' && v && v.length < 400) &&
-        (x.kind === 'question' || x.kind === 'review') &&
+        ['read', 'question', 'review'].includes(x.kind) &&
         typeof x.ok === 'boolean' &&
         !Number.isNaN(+new Date(x.t))
       )
@@ -434,6 +434,7 @@ export class Engine {
         v: this.level(u),
         ch: !!r && r.level > 0 && c.changed(r, u),
         due: this.dueAt(u),
+        miss: r?.miss && !c.changed(r, u) ? r.miss : undefined,
         no: this.state.waived?.includes(u.id) || undefined,
       };
     });
@@ -567,12 +568,23 @@ export class Engine {
     const level = c.nextLevel(was, kind, ok, due, old);
     await this.store.event({ type: 'answer', id, kind, ok, level, ...(from ? { from, when: now.toISOString() } : {}) });
     if (!from) this.phoneSoon();
-    if (kind === 'question' && !ok) return { level: was, due: this.dueAt(u) };
+    if (kind === 'question' && !ok) {
+      /* הרמה לא זזה, אבל הטעות נשמרת: התחנה מסומנת, והשאלה חוזרת */
+      const o = this.state.nodes[id] ?? c.setLevel(this.state, u, was as c.Level, 'check', now);
+      o.miss = c.missed(o.miss, now);
+      await this.store.save(this.state);
+      return { level: was, due: this.dueAt(u), miss: o.miss };
+    }
+    /* קריאה חוזרת של חלק שכבר הבנת לא משנה כלום. גם אם הקוד השתנה: קריאה לבד לא מאשרת את הקוד החדש */
+    const o = this.state.nodes[id];
+    if (kind === 'read' && o && (o.level >= 2 || (o.level === 1 && !c.changed(o, u))))
+      return { level: was, due: this.dueAt(u), miss: o.miss };
     const r = c.setLevel(this.state, u, level, kind === 'read' ? 'self' : 'check', now);
+    if (kind !== 'read') delete r.miss;
     if (level < 2) delete r.due;
     else if (level !== was || due || !r.due) r.due = c.nextDue(level, now);
     await this.store.save(this.state);
-    return { level, due: r.due };
+    return { level, due: r.due, miss: r.miss };
   }
   /** מתי לבדוק שוב. תא מהשיטה הישנה נשמר בלי תאריך, ולכן הבדיקה שלו היא למחרת הלימוד */
   private dueAt(u: c.Unit) {
@@ -591,6 +603,10 @@ export class Engine {
       seed = parseInt(sha(`${u.body}${this.dueAt(u) ?? ''}`).slice(0, 8), 16),
       bug = c.plant(u, await readFile(join(this.root, u.file), 'utf8'), seed);
     if (bug) return { bug };
+    /* אין מקום הוגן לטעות: שאלה על מצב אמיתי, ורק בלי הסבר שאלה על הקשרים בקוד */
+    const l = this.lessons.get(this.lessonKey(u)),
+      w = l?.again ?? l;
+    if (w) return { q: { text: w.q, options: w.o, answer: w.a, why: w.because } };
     const q = this.question(id, seed % 5) ?? this.question(id);
     return q ? { q } : null;
   }
@@ -702,6 +718,7 @@ export class Engine {
             o: l.o,
             a: l.a,
             because: l.because,
+            again: l.again,
             lines: Object.fromEntries(Object.entries(l.lines).map(([k, t]) => [+k - u.start.row - 1, t])),
           }
         : { old: true, lines: {} }),
@@ -1029,6 +1046,8 @@ export class Engine {
             w: n.w,
             v: n.v,
             ...(n.due ? { due: n.due } : {}),
+            ...(n.miss ? { miss: n.miss } : {}),
+            ...(n.no ? { no: 1 } : {}),
             /* רמה מהשיטה הישנה, בלי תאריך. בלי הסימן הזה הטלפון היה נותן רמה גבוהה מדי */
             ...(this.state.nodes[n.id]?.level >= 2 && !this.state.nodes[n.id].due ? { old: 1 } : {}),
             ...(n.t ? { table: 1 } : {}),
@@ -1042,7 +1061,7 @@ export class Engine {
           b: mark(this.project.graph.units.get(n.id)!),
           x: {
             ...{ t: x.t, idea: x.idea, ex: x.ex, why: x.why, whyKnown: x.whyKnown, alt: x.alt },
-            ...{ q: x.q, o: x.o, a: x.a, because: x.because },
+            ...{ q: x.q, o: x.o, a: x.a, because: x.because, again: x.again },
             lines: Object.entries(x.lines ?? {})
               .map(([i, t]) => [code[+i]?.trim() ?? '', t])
               .filter(([k]) => k),
@@ -1059,7 +1078,7 @@ export class Engine {
       areas: s.areas.map((a: any) => ({ name: a.name, color: a.color, text: a.text })),
       parts,
       edges: s.edges.map((e: any) => [e[0], e[1]]),
-      routes: s.tours.map((t) => ({ q: t.q, s: t.s, p: tours.find((y) => y.q === t.q)?.p ?? [] })),
+      routes: s.tours.map((t) => ({ q: t.q, s: t.s, r: t.r, p: tours.find((y) => y.q === t.q)?.p ?? [] })),
     };
   }
   private async github() {

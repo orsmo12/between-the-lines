@@ -26,6 +26,7 @@
 | `core/` | Parses Python, JavaScript and TypeScript with tree-sitter, builds the connection graph, weighs each part, tracks understanding. No UI or Electron dependency |
 | `desktop/engine.ts` | Watches files, reads git history, checks GitHub, decides what to learn next |
 | `desktop/ui/` | The 3D brain: three.js, custom shaders, one state texture for all cells |
+| `look/` | How the brain is drawn. One file for the desktop and the phone, so it is always the same brain |
 | `phone/` | The phone app: plain web page, no framework. Same level rules as the desktop (`core/level.ts`) |
 | `test/` | Runs on Windows and Linux, including live file changes and pushes to a real git remote |
 

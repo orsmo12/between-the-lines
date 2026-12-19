@@ -2,7 +2,7 @@
   "name": "between-the-lines",
   "productName": "Between the Lines",
   "description": "See how much of your AI-written code you actually understand, and close the gap.",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "license": "UNLICENSED",
   "author": "Or Smolarchik (https://github.com/orsmo12)",
@@ -19,7 +19,7 @@
     "build": "node build.mjs",
     "check": "tsc --noEmit",
     "test": "node build.mjs && node --test test/*.test.mjs",
-    "format": "prettier --write core desktop test scripts build.mjs",
+    "format": "prettier --write core desktop look phone test scripts build.mjs",
     "judge": "node build.mjs && node scripts/judge.mjs"
   },
   "devDependencies": {

@@ -21,6 +21,14 @@ export interface Lesson {
   o: string[];
   a: number;
   because: string;
+  /** שאלה שנייה, למי שטעה בראשונה וכבר ראה את התשובה */
+  again?: Quiz;
+}
+export interface Quiz {
+  q: string;
+  o: string[];
+  a: number;
+  because: string;
 }
 export const LESSON_V = 1;
 const str = { type: 'string' },
@@ -47,11 +55,11 @@ export interface Job {
 }
 /** דוגמה אחת שקובעת את הרמה ואת הסגנון */
 const SAMPLE = `title: למה אותה משרה לא מופיעה פעמיים
-idea: עוברת על כל המשרות שנאספו. לכל אחת היא יוצרת מזהה מהחברה ומשם התפקיד, ואם המזהה כבר הופיע היא מדלגת.
+idea: סורק המשרות עובר על כל המשרות שנאספו. לכל משרה הוא יוצר מזהה מהחברה ומשם התפקיד. אם המזהה כבר הופיע, המשרה לא נכנסת שוב.
 example: Backend Developer ב-Wix הגיעה גם מ-LinkedIn וגם מ-Indeed. לשתיהן יוצא אותו מזהה, ולכן נשארת אחת.
 why: אותה משרה מגיעה מכמה אתרים. בלי זה היית רואה אותה שוב ושוב, והמכסה הייתה מתבזבזת על דירוג כפול.
 alternative: אפשר היה להשוות לפי הקישור, אבל לאותה משרה יש קישור אחר בכל אתר.
-question: שתי משרות של אותה חברה עם אותה כותרת, אבל קישורים שונים. כמה נשארות? תשובה: אחת. שגויות: שתיהן / אף אחת. because: הזהות נקבעת לפי חברה ותפקיד בלבד.`;
+question: הסורק מצא שתי משרות של אותה חברה עם אותה כותרת, אבל עם קישורים שונים. כמה מהן יישארו ברשימה? תשובה: אחת. שגויות: שתיהן / אף אחת. because: הזהות נקבעת לפי חברה ותפקיד בלבד.`;
 
 /** כמה חלקים מאותו קובץ בבקשה אחת: ההוראות נשלחות פעם אחת, והמודל רואה איך החלקים מתחברים */
 export function lessonRequest(jobs: Job[], p: Project): Request {
@@ -68,12 +76,12 @@ export function lessonRequest(jobs: Job[], p: Project): Request {
 
 החזר פריט אחד לכל part, ו-id מועתק בדיוק:
 - title: מה זה נותן, עד 8 מילים, לא תרגום של שם הפונקציה.
-- idea: 1 עד 3 משפטים. מה קורה כאן, לפי הסדר. מונח טכני מקבל הסבר קצר בסוגריים.
+- idea: 1 עד 3 משפטים. מה קורה כאן, לפי הסדר. המשפט הראשון אומר מי עושה ומה ("הסורק עובר על..."), ולא מתחיל בפועל בלי נושא ("עוברת על...") או ב"היא". מונח טכני מקבל הסבר קצר בסוגריים.
 - example: מקרה אחד עם ערכים אמיתיים, מה נכנס ומה יוצא. הוא חייב להיות נכון לפי הקוד, ולא לגלות את התשובה לשאלה.
 - why: 1 עד 3 משפטים. למה זה בנוי כך. why_known=true רק אם הסיבה כתובה בהערות או ב-commits. אחרת כתוב מה היה נשבר בלי הקוד הזה, ואל תמציא סיבה.
 - alternative: דרך אחרת אפשרית ומה החיסרון שלה כאן. אם הקוד עצמו בחר בפשרה או שיש בו חולשה, אמור את זה.
 - lines: 2 עד 6 שורות שכדאי להבין, עם מספר השורה כפי שהוא מופיע בקוד.
-- question: שאלה אחת על מצב אמיתי ("מה יקרה אם..."), שאפשר לענות עליה רק אם הבנת. לא שאלה על שמות או מספרי שורות. תשובה נכונה אחת שמוכחת מהקוד, 3 שגויות באורך דומה שמישהו שלא הבין היה בוחר, ו-because: משפט אחד.
+- question: שאלה אחת על מצב אמיתי ("מה יקרה אם..."), שאפשר לענות עליה רק אם הבנת. לא שאלה על שמות או מספרי שורות. תשובה נכונה אחת שמוכחת מהקוד, 3 שגויות באורך דומה שמישהו שלא הבין היה בוחר, ו-because: משפט אחד. השאלה מובנת לבד, גם למי שלא רואה את ההסבר: אומרים במפורש על מי ועל מה מדובר, ולא "הפונקציה" או "היא".
 
 ${fence('example', SAMPLE)}
 ${jobs
@@ -103,13 +111,15 @@ export function checkLesson(d: any, u: Unit, p: Project, source: string, shift: 
     lines: Record<number, string> = {};
   for (const l of Array.isArray(d?.lines) ? d.lines : [])
     if (Number.isInteger(l?.line) && ok.has(l.line) && typeof l.text === 'string') lines[l.line] = l.text.trim();
-  const q = d?.question,
-    wrong = (Array.isArray(q?.wrong) ? q.wrong : []).map((w: unknown) => text(w, 'תשובה')).slice(0, 3),
-    right = text(q?.answer, 'תשובה');
-  if (wrong.length < 2 || new Set([right, ...wrong]).size !== wrong.length + 1) bad('השאלה צריכה תשובות שונות זו מזו');
-  const a = shift % (wrong.length + 1),
-    o = [...wrong];
-  o.splice(a, 0, right);
+  const ask = (q: any, shift: number): Quiz => {
+    const wrong = (Array.isArray(q?.wrong) ? q.wrong : []).map((w: unknown) => text(w, 'תשובה')).slice(0, 3),
+      right = text(q?.answer, 'תשובה');
+    if (wrong.length < 2 || new Set([right, ...wrong]).size !== wrong.length + 1) bad('השאלה צריכה תשובות שונות זו מזו');
+    const a = shift % (wrong.length + 1),
+      o = [...wrong];
+    o.splice(a, 0, right);
+    return { q: text(q.text, 'שאלה'), o, a, because: text(q.because, 'נימוק') };
+  };
   return {
     v: LESSON_V,
     id: u.id,
@@ -122,9 +132,7 @@ export function checkLesson(d: any, u: Unit, p: Project, source: string, shift: 
     whyKnown: d.why_known === true,
     alt: text(d.alternative, 'החלופה'),
     lines,
-    q: text(q.text, 'שאלה'),
-    o,
-    a,
-    because: text(q.because, 'נימוק'),
+    ...ask(d?.question, shift),
+    ...(d?.again ? { again: ask(d.again, shift >> 3) } : {}),
   };
 }

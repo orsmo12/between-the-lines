@@ -13,13 +13,21 @@ let ready: Promise<void> | undefined;
 export function initParsers(wasmDir: string): Promise<void> {
   return (ready ??= (async () => {
     await Parser.init({ locateFile: () => join(wasmDir, 'tree-sitter.wasm') });
-    for (const l of ['python', 'javascript', 'typescript'] as Lang[])
+    for (const l of ['python', 'javascript', 'typescript', 'tsx'] as Lang[])
       langs.set(l, await Language.load(join(wasmDir, `tree-sitter-${l}.wasm`)));
   })());
 }
 
 export const langOf = (p: string): Lang | undefined =>
-  /\.py$/.test(p) ? 'python' : /\.(js|mjs|cjs)$/.test(p) ? 'javascript' : /\.ts$/.test(p) ? 'typescript' : undefined;
+  /\.py$/.test(p)
+    ? 'python'
+    : /\.(js|mjs|cjs|jsx)$/.test(p)
+      ? 'javascript'
+      : /\.ts$/.test(p)
+        ? 'typescript'
+        : /\.tsx$/.test(p)
+          ? 'tsx'
+          : undefined;
 
 const hash = (s: string[]) => createHash('sha1').update(s.join('\0')).digest('hex').slice(0, 12);
 const FN = new Set(['function_definition', 'function_declaration', 'generator_function_declaration', 'method_definition']);
@@ -53,6 +61,11 @@ function declOf(n: Node): Decl | undefined {
     const v = field(n, 'value'),
       nm = field(n, 'name') ?? field(n, 'property');
     if (v && nm && FNVAL.has(v.type)) return { node: v, outer: n, name: nm.text, cls: false };
+    /* React: const Row = memo((props) => ...), או forwardRef. הפונקציה עטופה, אבל היא אותה פונקציה */
+    if (v?.type === 'call_expression' && nm && /^(React\.)?(memo|forwardRef)$/.test(field(v, 'function')?.text ?? '')) {
+      const f = field(v, 'arguments')?.namedChildren[0];
+      if (f && FNVAL.has(f.type)) return { node: f, outer: n, name: nm.text, cls: false };
+    }
   }
   if (n.type === 'assignment_expression') {
     // module.exports = async (req, res) => {...}
@@ -151,6 +164,10 @@ function imports(n: Node, lang: Lang, out: ImportRef[]) {
     if (!clause) out.push({ alias: '', module: unq(src.text) });
   }
   if (n.type === 'variable_declarator') {
+    /* const Page = lazy(() => import('./Page')) */
+    const late = /^(?:React\.)?lazy\([\s\S]*?import\(\s*(['"])(.+?)\1\s*\)/.exec(field(n, 'value')?.text ?? ''),
+      nm0 = field(n, 'name');
+    if (late && nm0?.type === 'identifier') out.push({ alias: nm0.text, module: late[2], name: 'default' });
     const m = /^require\(\s*(['"])(.+?)\1\s*\)/.exec(field(n, 'value')?.text ?? ''),
       nm = field(n, 'name');
     if (!m || !nm) return;
@@ -255,6 +272,11 @@ function usage(n: Node, skip: Set<number>, loc: Set<string>, tables: Set<string>
     if (skip.has(c.id) || c.type === 'comment' || isDocstring(c)) return;
     if (c.type === 'call' || c.type === 'call_expression') target(field(c, 'function'), 'call');
     if (c.type === 'new_expression') target(field(c, 'constructor'), 'call');
+    /* <Table /> מפעיל את Table. תגית באות קטנה היא HTML */
+    if (c.type === 'jsx_opening_element' || c.type === 'jsx_self_closing_element') {
+      const t = field(c, 'name');
+      if (t && /^[A-Z]/.test(t.text)) target(t, 'call');
+    }
     if (c.type === 'arguments' || c.type === 'argument_list')
       for (const a of c.namedChildren) target(a!.type === 'keyword_argument' ? field(a!, 'value') : a, 'pass'); // פונקציה שמועברת הלאה
     if (STR.has(c.type) && /\bon[a-z]+=/.test(c.text))
@@ -339,13 +361,16 @@ export function extract(path: string, text: string, tableCalls: string[] = []): 
     allNodes = new Set<number>(),
     aliases = new Map<string, string>(),
     used = new Map<string, number>();
-  let parseErrors = 0;
+  let parseErrors = 0,
+    main: string | undefined;
   const none = new Set<number>();
 
   const visit = (n: Node, prefix: string, inClass: boolean) => {
     for (const c of kids(n)) {
       if (c.type === 'ERROR' || c.isMissing) parseErrors++;
       imports(c, lang, imps);
+      if (c.type === 'export_statement' && kids(c).some((k) => k.type === 'default'))
+        main = (field(field(c, 'declaration') ?? c, 'name') ?? field(c, 'value'))?.text;
       const l =
         c.type === 'variable_declarator' || c.type === 'assignment'
           ? [field(c, 'name') ?? field(c, 'left'), field(c, 'value') ?? field(c, 'right')]
@@ -429,5 +454,5 @@ export function extract(path: string, text: string, tableCalls: string[] = []): 
   for (const u of units) for (const [a, b] of aliases) if (u.words.has(a)) u.words.add(b); // מי שמשתמש בכינוי משתמש במקור
   tree.delete();
   parser.delete();
-  return { path, lang, units, imports: imps, lines, parseErrors };
+  return { path, lang, units, imports: imps, ...(main && /^[\w$]+$/.test(main) ? { main } : {}), lines, parseErrors };
 }

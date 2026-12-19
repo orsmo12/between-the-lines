@@ -1,13 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } from 'electron';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { delimiter, dirname, join, sep } from 'node:path';
+import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { initParsers } from '../core/index';
 import { Engine } from './engine';
 import { Library } from './library';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 
 if (process.env.BTL_DATA) app.setPath('userData', process.env.BTL_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -32,13 +32,24 @@ const bundled = () => {
 
 let win: BrowserWindow | undefined, engine: Engine | undefined;
 const file = () => join(app.getPath('userData'), 'settings.json');
-const settings = (): { project?: string } => {
+/** project = מה שפתוח. projects = איפה כל פרויקט נמצא במחשב. phone = להדליק את הטלפון גם בפרויקט חדש */
+interface Settings {
+  project?: string;
+  projects?: Record<string, string>;
+  phone?: boolean;
+}
+const settings = (): Settings => {
   try {
     return JSON.parse(readFileSync(file(), 'utf8'));
   } catch {
     return {};
   }
 };
+const remember = (s: Settings) => writeFileSync(file(), JSON.stringify({ ...settings(), ...s }));
+const packed = existsSync(join(home, 'projects')),
+  /* פרויקטים שהתוכנה הורידה בעצמה, ולכן מותר לה לעדכן אותם לבד */
+  ownDir = () => join(packed ? home : app.getPath('userData'), 'projects'),
+  libraryDir = () => join(packed ? home : app.getPath('userData'), 'between-the-lines-data');
 const log = (m: string) => {
   try {
     appendFileSync(join(app.getPath('userData'), 'log.txt'), `${new Date().toISOString()} ${m}\n`);
@@ -64,14 +75,7 @@ async function open(root: string) {
       }
     })(),
     at = /github\.com[/:]([\w.-]+)\/([\w.-]+?)(\.git)?\s*$/.exec(origin),
-    packed = existsSync(join(home, 'projects')),
-    library =
-      at &&
-      new Library(
-        join(packed ? home : app.getPath('userData'), 'between-the-lines-data'),
-        `https://github.com/${at[1]}/between-the-lines-data`,
-        at[2],
-      );
+    library = at && new Library(libraryDir(), `https://github.com/${at[1]}/between-the-lines-data`, at[2]);
   const e = new Engine(
     top,
     backup,
@@ -89,14 +93,52 @@ async function open(root: string) {
           : void send().catch((x) => log(String(x))),
     log,
     library || undefined,
-    packed && dirname(top.replaceAll('/', sep)) === join(home, 'projects'),
+    dirname(top.replaceAll('/', sep)) === ownDir(),
   );
   await e.open();
   engine?.stop();
   engine = e;
   e.start();
-  writeFileSync(file(), JSON.stringify({ project: top }));
+  const name = at?.[2] ?? basename(top);
+  remember({ project: top, projects: { ...settings().projects, [name]: top } });
+  /* הטלפון כבר מחובר בפרויקט אחר? גם הפרויקט הזה יגיע אליו. כיבוי מפורש נשאר כבוי */
+  if (e.sync.phone.on) remember({ phone: true });
+  else if (settings().phone && library && library.state !== 'none' && !(await e.phoneChosen())) void e.setPhone(true);
   return e.snapshot();
+}
+/** כל הפרויקטים שאפשר לעבור אליהם: מה שכבר במחשב, ומה שיש עליו הסברים ועוד לא ירד */
+async function projects() {
+  const now = settings(),
+    known = Object.entries(now.projects ?? {}).filter(([, p]) => existsSync(join(p, '.git'))),
+    told = await Library.projects(libraryDir()),
+    names = [...new Set([...told.map((x) => x.name), ...known.map((x) => x[0])])];
+  return names.map((name) => ({
+    name,
+    title: told.find((x) => x.name === name)?.title ?? name,
+    here: known.some((x) => x[0] === name) || existsSync(join(ownDir(), name, '.git')),
+    on: now.projects?.[name] === engine?.root,
+  }));
+}
+async function swap(name: string) {
+  const own = join(ownDir(), name),
+    at = settings().projects?.[name];
+  if (at && existsSync(join(at, '.git'))) return open(at);
+  if (!existsSync(join(own, '.git'))) {
+    /* רק מאגר שרשום בהסברים, ולא כתובת שמגיעה מהמסך */
+    const repo = (await Library.projects(libraryDir())).find((x) => x.name === name)?.repo;
+    if (!repo) throw new Error('הפרויקט הזה לא מוכר.');
+    mkdirSync(ownDir(), { recursive: true });
+    await new Promise<void>((ok, no) =>
+      execFile(
+        'git',
+        ['clone', '--quiet', '--', `https://github.com/${repo}`, own],
+        { windowsHide: true, timeout: 300_000 },
+        (e, _, err) =>
+          e ? (log(`clone ${repo}: ${err}`), no(new Error('ההורדה מ-GitHub נכשלה. בדוק את הרשת ונסה שוב.'))) : ok(),
+      ),
+    );
+  }
+  return open(own);
 }
 /** פותח חלון רגיל של Windows עם ההתקנה הרשמית, ואחריה ההתחברות של Claude בדפדפן. התוכנה לא רואה סיסמה ולא טוקן */
 async function connect() {
@@ -150,7 +192,12 @@ on('question', (id: string, attempt: number) => need().question(String(id), Math
 on('auto', (v: boolean) => need().setAuto(v === true));
 on('relink', () => need().checkClaude());
 on('library', () => need().connectLibrary());
-on('phone', (v: boolean) => need().setPhone(v === true));
+on('phone', (v: boolean) => {
+  remember({ phone: v === true });
+  return need().setPhone(v === true);
+});
+on('projects', () => projects());
+on('swap', (name: string) => swap(String(name)));
 on('connect', () => connect());
 on('layout', (l: unknown) => need().saveLayout(l));
 on('pull', async () => {

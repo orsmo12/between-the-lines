@@ -16,7 +16,7 @@ export const DEFAULT_CONFIG: Config = {
     '**/*.config.*',
     '*.mjs',
   ],
-  tiers: { core: ['**/*.{py,js,mjs,cjs,ts}'], infra: [], extension: [] },
+  tiers: { core: ['**/*.{py,js,jsx,mjs,cjs,ts,tsx}'], infra: [], extension: [] },
   sharedScope: [],
   tables: ['from', 'table'],
   areas: [],

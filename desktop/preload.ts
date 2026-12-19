@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer as r } from 'electron';
 contextBridge.exposeInMainWorld('btl', {
   load: () => r.invoke('load'),
   pick: () => r.invoke('pick'),
+  projects: () => r.invoke('projects'),
+  swap: (name: string) => r.invoke('swap', name),
   pull: () => r.invoke('pull'),
   edit: (id: string) => r.invoke('edit', id),
   answer: (id: string, kind: string, ok: boolean) => r.invoke('answer', id, kind, ok),

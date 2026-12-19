@@ -26,7 +26,8 @@ export interface Edge {
 export function buildGraph(files: FileFacts[], config: Config): Graph {
   const units = new Map<string, Unit>(),
     top = new Map<string, Map<string, Unit>>(),
-    paths = new Set(files.map((f) => f.path));
+    paths = new Set(files.map((f) => f.path)),
+    mains = new Map(files.map((f) => [f.path, f.main]));
   for (const f of files) {
     const m = new Map<string, Unit>();
     top.set(f.path, m);
@@ -66,8 +67,12 @@ export function buildGraph(files: FileFacts[], config: Config): Graph {
     }
     if (!mod.startsWith('.')) return;
     const p = posix.join(posix.dirname(from), mod),
-      b = p.replace(/\.(m|c)?js$/, '');
-    return [p, `${b}.ts`, `${b}.js`, `${b}.mjs`, `${b}.cjs`, `${b}/index.ts`, `${b}/index.js`].find((c) => paths.has(c));
+      b = p.replace(/\.((m|c)?js|jsx)$/, '');
+    return [
+      p,
+      ...['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs'].flatMap((e) => [`${b}.${e}`]),
+      ...['ts', 'tsx', 'js', 'jsx'].map((e) => `${b}/index.${e}`),
+    ].find((c) => paths.has(c));
   };
 
   for (const f of files) {
@@ -82,7 +87,8 @@ export function buildGraph(files: FileFacts[], config: Config): Graph {
       if (!t || t === f.path) continue;
       link(fileUsedBy, t, f.path);
       const isModule = !i.name || (f.path.endsWith('.py') && posix.basename(t) === `${i.name}.py` && !top.get(t)!.has(i.name));
-      if (i.alias) alias.set(i.alias, { file: t, name: isModule ? undefined : i.name });
+      if (i.alias)
+        alias.set(i.alias, { file: t, name: isModule ? undefined : i.name === 'default' ? (mains.get(t) ?? i.name) : i.name });
     }
     const sharedFind = (n: string) => {
       const hit = shared.filter((p) => top.get(p)!.has(n));

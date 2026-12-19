@@ -240,6 +240,19 @@ export class Brain {
     this.mode = { k: 'all', on: new Set([...s, ...this.via]) };
     this.spin = 0;
     this.side = null;
+    this.spread(s);
+    this.light();
+  }
+  /** רק מה שנמצא בחיפוש דולק */
+  hits(s) {
+    this.drop();
+    this.mode = { k: 'hits', on: new Set(s) };
+    this.spin = 0;
+    this.side = null;
+    this.spread(s);
+    this.light();
+  }
+  spread(s) {
     /* מסתכלים מהצד שבו התחנות הכי רחוקות זו מזו על המסך, כדי שהשמות לא יעלו זה על זה */
     const c = this.mid(s),
       { w, h, gap } = this.room();
@@ -264,9 +277,26 @@ export class Brain {
       if (!best || near > best.near) best = { near, dir, dist, to };
     }
     this.to(best.to.clone().addScaledVector(best.dir, best.dist), best.to, UP.clone());
-    this.light();
   }
   /** שיטוט: כל המסלול נשאר דולק, והמצלמה נשארת איפה שהמשתמש שם אותה */
+  /** כמה מסלולים יחד: אלה שכבר ראית */
+  many(routes, power) {
+    this.drop();
+    this.path = new THREE.Group();
+    this.laid = null;
+    const on = new Set();
+    for (const r of routes) {
+      const via = wire(this.path, this.U, this.N, this.pos, r.s, r.r?.length ? r.r : null);
+      [...r.s, ...via].forEach((i) => on.add(i));
+    }
+    this.path.children.forEach((t) => (t.material.uniforms.on.value = power));
+    this.scene.add(this.path);
+    this.mode = { k: 'many', on };
+    this.aim(V(0, 0.04, 0), 1.2, V(0.86, 0.2, 0.5));
+    this.side = null;
+    this.spin = this.calm.matches ? 0 : 0.05;
+    this.light();
+  }
   roam(s) {
     this.path.children.forEach((t) => (t.material.uniforms.on.value = Math.max(0.5, t.material.uniforms.on.value)));
     this.mode = { k: 'roam', on: new Set([...s, ...this.via]) };
@@ -356,7 +386,7 @@ export class Brain {
     this.N.forEach((x, i) => {
       const own = on ? on.has(i) : k === 'cell' ? i === me : area === null || x.a === area,
         lit = x.t ? 0.5 : x.v / 4;
-      this.goal[i * 4] = k === 'home' && area !== null && own ? Math.max(0.75, lit) : lit;
+      this.goal[i * 4] = (k === 'hits' || (k === 'home' && area !== null)) && own ? Math.max(0.75, lit) : lit;
       this.goal[i * 4 + 1] = own ? 1 : k === 'home' ? 0 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
       this.goal[i * 4 + 3] = i === (k === 'leg' ? cur : me) ? 1 : near?.has(i) ? 0.4 : 0;
     });

@@ -143,6 +143,26 @@ export class Library {
     }
     return out;
   }
+  /** השם בעברית וההגדרות של הפרויקט. כך פרויקט חדש לא צריך גרסה חדשה של התוכנה */
+  async about(): Promise<{ title?: string; config?: Record<string, unknown> }> {
+    const d = await readFile(join(this.dir, this.project, 'project.json'), 'utf8')
+      .then(JSON.parse)
+      .catch(() => null);
+    return d && typeof d === 'object' ? d : {};
+  }
+  /** כל הפרויקטים שיש עליהם הסברים במאגר הזה */
+  static async projects(dir: string): Promise<{ name: string; title: string; repo: string }[]> {
+    const out = [];
+    for (const name of await readdir(dir).catch(() => [] as string[])) {
+      if (!/^[\w][\w.-]*$/.test(name)) continue;
+      const d = await readFile(join(dir, name, 'project.json'), 'utf8')
+        .then(JSON.parse)
+        .catch(() => null);
+      if (d && typeof d.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(d.repo))
+        out.push({ name, title: String(d.title ?? name), repo: d.repo });
+    }
+    return out;
+  }
   async decisions(): Promise<Decision[]> {
     const d = await readFile(join(this.dir, this.project, 'decisions.json'), 'utf8').then(JSON.parse, () => []);
     return (Array.isArray(d) ? d : []).filter((x) => x?.id && x.title && x.answer && x.question?.wrong?.length >= 2);

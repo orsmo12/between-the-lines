@@ -1,7 +1,10 @@
 import { missed, nextDue, nextLevel } from '../core/level';
 
 /* הכול נשמר רק במכשיר הזה. המפתח נשלח רק ל-api.github.com */
-const KEY = { token: 'btl.token', where: 'btl.where', brain: 'btl.brain', mine: 'btl.mine', fresh: 'btl.fresh' };
+const KEY = { token: 'btl.token', where: 'btl.where', list: 'btl.list' };
+/* לכל פרויקט מצב, תשובות ובדיקה משלו */
+const OWN = ['brain', 'mine', 'fresh'],
+  own = (k, project) => `btl.${k}:${project}`;
 const read = (k, d = null) => {
   try {
     return JSON.parse(localStorage.getItem(k)) ?? d;
@@ -16,19 +19,75 @@ const BRANCH = 'phone';
 export class Sync {
   token = read(KEY.token, '');
   where = read(KEY.where);
-  brain = read(KEY.brain);
-  /** התשובות שנענו כאן והמחשב עוד לא ספר. sent = כבר ב-GitHub */
-  mine = read(KEY.mine, []);
-  /** at = הפעם האחרונה שבדקנו מול GitHub. lib, code = מה שיש שם עכשיו */
-  fresh = read(KEY.fresh, { at: '', lib: '', code: '' });
+  /** כל הפרויקטים שהמחשב שלח: שם, כותרת, ו-sha שמשתנה רק כשיש שם משהו חדש */
+  list = read(KEY.list, []);
+  #boxes = {};
   error = '';
   busy = null;
+
+  constructor() {
+    /* עד גרסה 0.16 היה פרויקט אחד, בלי שם במפתח */
+    for (const k of OWN) {
+      const old = localStorage.getItem(`btl.${k}`);
+      if (old === null) continue;
+      if (this.where && localStorage.getItem(own(k, this.where.project)) === null)
+        localStorage.setItem(own(k, this.where.project), old);
+      localStorage.removeItem(`btl.${k}`);
+    }
+  }
+  /**
+   * brain = מה שהמחשב שלח. mine = התשובות שנענו כאן והמחשב עוד לא ספר (sent = כבר ב-GitHub).
+   * fresh.at = הפעם האחרונה שבדקנו מול GitHub, ו-lib, code = מה שיש שם עכשיו
+   */
+  #box(n = this.where?.project) {
+    return (this.#boxes[n] ??= {
+      brain: read(own('brain', n)),
+      mine: read(own('mine', n), []),
+      fresh: read(own('fresh', n), { at: '', lib: '', code: '' }),
+    });
+  }
+  #keep(k, n = this.where.project) {
+    write(own(k, n), this.#box(n)[k]);
+  }
+  get brain() {
+    return this.where ? this.#box().brain : null;
+  }
+  get mine() {
+    return this.where ? this.#box().mine : [];
+  }
+  get fresh() {
+    return this.#box().fresh;
+  }
+  /** כל מה שעוד לא נשלח, מכל הפרויקטים */
+  get waiting() {
+    return this.#names().flatMap((n) => this.#box(n).mine.filter((x) => !x.sent)).length;
+  }
+  #names() {
+    return [...new Set([this.where?.project, ...this.list.map((x) => x.name)].filter(Boolean))];
+  }
+  /** הפרויקטים למתג, עם מה שכבר ידוע על כל אחד */
+  projects() {
+    return this.#names().map((name) => {
+      const b = this.#box(name).brain,
+        parts = b ? this.parts(name) : [];
+      return { name, title: b?.title ?? this.list.find((x) => x.name === name)?.title ?? name, parts, here: !!b };
+    });
+  }
+  /** מחליף פרויקט. אם הוא כבר בטלפון זה מיידי, וגם בלי רשת */
+  async use(name) {
+    if (!this.#box(name).brain) await this.#pull(name);
+    this.where = { ...this.where, project: name };
+    write(KEY.where, this.where);
+    this.last = null;
+  }
 
   get ready() {
     return !!(this.token && this.where && this.brain);
   }
   forget() {
-    Object.values(KEY).forEach((k) => localStorage.removeItem(k));
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('btl.'))
+      .forEach((k) => localStorage.removeItem(k));
     location.reload();
   }
   async #get(path, opt = {}) {
@@ -66,6 +125,9 @@ export class Sync {
       );
     }
     try {
+      await this.#look();
+      if (!this.list.some((x) => x.name === project)) this.where.project = this.list[0]?.name;
+      if (!this.where.project) throw Object.assign(new Error(''), { status: 404 });
       await this.#pull();
     } catch (e) {
       this.token = '';
@@ -82,23 +144,47 @@ export class Sync {
     write(KEY.token, token);
     write(KEY.where, this.where);
   }
-  #file = (n) => `${this.where.repo}/contents/${encodeURIComponent(this.where.project)}/${n}`;
-  async #pull() {
-    const r = await this.#get(`${this.#file('brain.json')}?ref=${BRANCH}`, {
+  #file = (f, n) => `${this.where.repo}/contents/${encodeURIComponent(n)}/${f}`;
+  /** אילו פרויקטים יש, ומה השתנה. בקשה קטנה אחת */
+  async #look() {
+    const dirs = await (await this.#get(`${this.where.repo}/contents/?ref=${BRANCH}`)).json();
+    const now = dirs.filter((d) => d.type === 'dir').map((d) => ({ name: d.name, sha: d.sha }));
+    const was = new Map(this.list.map((x) => [x.name, x]));
+    this.list = now.map((d) => ({ ...d, got: was.get(d.name)?.got }));
+    write(KEY.list, this.list);
+  }
+  /** מביא רק פרויקטים שהשתנו, והפרויקט הפתוח קודם */
+  async #pullAll() {
+    const first = this.where.project;
+    for (const x of [...this.list].sort((a, b) => (b.name === first) - (a.name === first))) {
+      if (x.got === x.sha && this.#box(x.name).brain) continue;
+      try {
+        await this.#pull(x.name);
+        x.got = x.sha;
+      } catch (e) {
+        if (x.name === first || e.offline) throw e; // תקלה בפרויקט אחר לא עוצרת את זה שפתוח
+      }
+    }
+    write(KEY.list, this.list);
+  }
+  async #pull(name = this.where.project) {
+    const r = await this.#get(`${this.#file('brain.json', name)}?ref=${BRANCH}`, {
         headers: { Accept: 'application/vnd.github.raw+json' },
       }),
       b = await r.json();
     if (b?.v !== 1 || !Array.isArray(b.parts)) throw new Error('הקובץ מהמחשב לא מוכר. כדאי לעדכן את האפליקציה.');
-    this.brain = b;
-    const seen = new Set(b.seen ?? []);
-    this.mine = this.mine.filter((x) => !seen.has(x.e));
-    write(KEY.brain, b);
-    write(KEY.mine, this.mine);
+    const box = this.#box(name),
+      seen = new Set(b.seen ?? []);
+    box.brain = b;
+    box.mine = box.mine.filter((x) => !seen.has(x.e));
+    this.#keep('brain', name);
+    this.#keep('mine', name);
   }
   /** הקובץ בענן הוא כל התשובות שהמחשב עוד לא ספר. אם מישהו כתב בינתיים, GitHub מסרב וקוראים שוב */
-  async #push(again = true) {
-    if (!this.mine.some((x) => !x.sent)) return;
-    const f = this.#file('answers.jsonl');
+  async #push(name, again = true) {
+    const box = this.#box(name);
+    if (!box.mine.some((x) => !x.sent)) return;
+    const f = this.#file('answers.jsonl', name);
     let sha,
       there = [];
     try {
@@ -111,7 +197,7 @@ export class Sync {
     } catch (e) {
       if (e.status !== 404) throw e;
     }
-    const seen = new Set(this.brain.seen ?? []),
+    const seen = new Set(box.brain?.seen ?? []),
       id = (l) => {
         try {
           return JSON.parse(l).e;
@@ -120,7 +206,7 @@ export class Sync {
         }
       },
       have = new Set(there.map(id)),
-      out = this.mine.filter((x) => !x.sent),
+      out = box.mine.filter((x) => !x.sent),
       lines = [
         ...there.filter((l) => id(l) && !seen.has(id(l))),
         ...out.filter((x) => !have.has(x.e)).map((x) => JSON.stringify(x)),
@@ -134,27 +220,29 @@ export class Sync {
         body: JSON.stringify({ message: 'Phone answers', branch: BRANCH, content: btoa(bin), sha }),
       });
     } catch (e) {
-      if (again && (e.status === 409 || e.status === 422)) return this.#push(false);
+      if (again && (e.status === 409 || e.status === 422)) return this.#push(name, false);
       throw e;
     }
     out.forEach((x) => (x.sent = 1));
-    write(KEY.mine, this.mine);
+    this.#keep('mine', name);
   }
-  async #heads() {
+  async #heads(name = this.where.project) {
     const head = async (repo, open) =>
       (
         await (await this.#get(`${repo}/commits/HEAD`, { open, headers: { Accept: 'application/vnd.github.sha' } })).text()
       ).trim();
     const lib = await head(this.where.repo).catch(() => ''),
-      code = this.brain.code?.repo ? await head(this.brain.code.repo, true).catch(() => '') : '';
-    this.fresh = { at: new Date().toISOString(), lib, code };
-    write(KEY.fresh, this.fresh);
+      repo = this.#box(name).brain?.code?.repo,
+      code = repo ? await head(repo, true).catch(() => '') : '';
+    this.#box(name).fresh = { at: new Date().toISOString(), lib, code };
+    this.#keep('fresh', name);
   }
   run() {
     return (this.busy ??= (async () => {
       try {
-        await this.#push();
-        await this.#pull();
+        for (const n of this.#names()) await this.#push(n);
+        await this.#look();
+        await this.#pullAll();
         await this.#heads();
         this.error = '';
       } catch (e) {
@@ -162,13 +250,13 @@ export class Sync {
       }
       this.busy = null;
       /* ענית בזמן שהסבב רץ? עוד סבב אחד */
-      if (!this.error && this.mine.some((x) => !x.sent)) return this.run();
+      if (!this.error && this.waiting) return this.run();
     })());
   }
   /** מה המשתמש צריך לדעת. קודם מה שדורש ממנו פעולה */
   status() {
-    const wait = this.mine.filter((x) => !x.sent).length,
-      sent = this.mine.length - wait,
+    const wait = this.waiting,
+      sent = this.mine.filter((x) => x.sent).length,
       b = this.brain,
       behind =
         (this.fresh.lib && b.lib && this.fresh.lib !== b.lib) ||
@@ -198,7 +286,7 @@ export class Sync {
     /* בלי תשובה מ-GitHub לא אומרים "מעודכן" */
     if (!this.fresh.lib || (b.code?.repo && !this.fresh.code))
       return { k: 'warn', s: 'לא בטוח שמעודכן', l: 'לא הצלחנו לבדוק אם יש ב-GitHub משהו חדש. ננסה שוב בעוד כמה דקות.' };
-    if (sent) return { k: 'ok', s: 'נשמר', l: `${n(sent)} שמורות ב-GitHub. המחשב יספור אותן כשהתוכנה תהיה פתוחה.` };
+    if (sent) return { k: 'ok', s: 'נשמר', l: `${n(sent)} שמורות ב-GitHub. המחשב יספור אותן כשהפרויקט הזה יהיה פתוח בתוכנה.` };
     return { k: 'ok', s: 'מעודכן', l: 'הטלפון והמחשב רואים אותו דבר.' };
   }
   /** מה קרה לתשובה האחרונה. מוצג מתחתיה, כדי שלא תצטרך לנחש אם היא נשמרה */
@@ -210,10 +298,11 @@ export class Sync {
     return { k: 'wait', s: 'נשמר בטלפון, נשלח...' };
   }
   /** המצב שמוצג: מה שהמחשב שלח, ועליו התשובות שנענו כאן מאז */
-  parts() {
-    const out = this.brain.parts.map((p) => ({ ...p })),
+  parts(name = this.where.project) {
+    const { brain, mine } = this.#box(name),
+      out = brain.parts.map((p) => ({ ...p })),
       at = new Map(out.map((p) => [p.id, p]));
-    for (const x of this.mine) {
+    for (const x of mine) {
       const p = at.get(x.id);
       if (!p || p.b !== x.b) continue;
       const t = new Date(x.t),
@@ -239,7 +328,7 @@ export class Sync {
   }
   answer(p, kind, ok) {
     this.mine.push({ e: crypto.randomUUID(), t: new Date().toISOString(), id: p.id, kind, ok, b: p.b });
-    write(KEY.mine, this.mine);
+    this.#keep('mine');
     this.last = this.mine.at(-1);
     void this.run().then(() => dispatchEvent(new Event('synced')));
   }

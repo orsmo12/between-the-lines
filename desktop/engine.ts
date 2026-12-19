@@ -165,17 +165,30 @@ export class Engine {
       throw new Error('זו לא תיקייה של פרויקט עם git.');
     }
   }
-  async open() {
+  title = '';
+  /** ההגדרות: קודם מה שכתוב במאגר ההסברים, ואחר כך מה שבתוכנה. משקלים אישיים נשארים של המשתמש */
+  private async configure() {
     const findjob =
       existsSync(join(this.root, 'agent_core/agents/hunter.py')) && existsSync(join(this.root, 'prototype/src/app3.js'));
     const preset = findjob ? c.FINDJOB_CONFIG : c.DEFAULT_CONFIG;
     await this.store.init(JSON.stringify(preset, null, 2) + '\n');
-    const raw = JSON.parse((await this.store.readConfig()) ?? '{}');
+    const mine = JSON.parse((await this.store.readConfig()) ?? '{}'),
+      lib = (await this.library?.about()) ?? {},
+      raw = { ...mine, ...lib.config, overrides: mine.overrides, dailyCalls: mine.dailyCalls, model: mine.model };
+    this.title = typeof lib.title === 'string' ? lib.title : '';
     if (findjob) {
       raw.areas ??= c.FINDJOB_CONFIG.areas;
       raw.tables ??= c.FINDJOB_CONFIG.tables;
     } // הגדרות מגרסה קודמת
-    this.config = c.parseConfig(JSON.stringify(raw));
+    const next = JSON.stringify(raw),
+      changed = next !== this.configText;
+    this.configText = next;
+    if (changed) this.config = c.parseConfig(next);
+    return changed;
+  }
+  private configText = '';
+  async open() {
+    await this.configure();
     this.state = await this.store.load();
     await this.loadLessons();
     this.prep.auto = !!(await this.store.readCache('prep.json'))?.auto;
@@ -496,6 +509,7 @@ export class Engine {
       week = g.days.findIndex((d) => d >= wk);
     return {
       name: basename(this.root),
+      title: this.title || basename(this.root),
       areas: list,
       nodes,
       edges,
@@ -696,6 +710,7 @@ export class Engine {
     if (!this.library) throw new Error('לא נמצא ריפו של הסברים לפרויקט הזה.');
     await this.library.connect();
     this.sync.library = this.library.state;
+    if (await this.configure()) await this.refresh(true);
     await this.importLibrary();
     this.notify('code');
   }
@@ -983,6 +998,8 @@ export class Engine {
 
   private phoneTimer?: NodeJS.Timeout;
   private phoning: Promise<void> = Promise.resolve();
+  /** האם כבר בחרו כאן אם הטלפון דולק או כבוי */
+  phoneChosen = async () => typeof (await this.store.readCache('phone.json'))?.on === 'boolean';
   async setPhone(on: boolean) {
     await this.store.writeCache('phone.json', { ...(await this.store.readCache('phone.json')), on });
     this.sync.phone = { on, at: '', error: '' };
@@ -1037,6 +1054,10 @@ export class Engine {
     const s = await this.snapshot(),
       layout = s.layout as Record<string, number[]>,
       tours = (await this.library!.tours()) as { q: string; p?: string[] }[];
+    /* מתי החלק השתנה, רק אם זה היה לאחרונה. הטלפון מחשב בעצמו מה זה "השבוע" */
+    const since = c.localDay(new Date(Date.now() - 14 * 864e5)),
+      fresh = (n: any) =>
+        !n.t && s.days[n.m] >= since && s.days.length > 1 ? { c: s.days[n.m], ...(n.b === n.m ? { nw: 1 } : {}) } : {};
     const parts = await Promise.all(
       s.nodes.map(async (n: any) => {
         const pos = layout[n.id]?.map((v) => +v.toFixed(3)),
@@ -1052,6 +1073,7 @@ export class Engine {
             ...(this.state.nodes[n.id]?.level >= 2 && !this.state.nodes[n.id].due ? { old: 1 } : {}),
             ...(n.t ? { table: 1 } : {}),
             ...(n.h ? { h: n.h } : {}),
+            ...fresh(n),
             ...(pos ? { p: pos } : {}),
           },
           x = n.x;
@@ -1074,10 +1096,21 @@ export class Engine {
     return {
       v: 1,
       project: s.name,
+      title: s.title,
       code: { repo: await this.github(), head: this.head },
       lib: await this.library!.head(),
       areas: s.areas.map((a: any) => ({ name: a.name, color: a.color, text: a.text })),
       parts,
+      decisions: s.decisions.map((d: any) => ({
+        id: d.id,
+        t: d.title,
+        idea: d.answer,
+        why: d.why,
+        known: d.why_known,
+        price: d.price,
+        alt: d.alternative,
+        parts: d.parts,
+      })),
       edges: s.edges.map((e: any) => [e[0], e[1]]),
       routes: s.tours.map((t) => ({ q: t.q, s: t.s, r: t.r, p: tours.find((y) => y.q === t.q)?.p ?? [] })),
     };
@@ -1113,6 +1146,7 @@ export class Engine {
       const news = await this.library.pull().catch((e) => (this.log(`הסברים: ${e.message}`), false));
       this.sync.library = this.library.state;
       if (news) {
+        if (await this.configure()) await this.refresh(true);
         await this.importLibrary();
         if (!this.closed) this.notify('code');
       }

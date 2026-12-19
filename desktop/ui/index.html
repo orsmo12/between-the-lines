@@ -104,10 +104,60 @@
         pointer-events: auto;
       }
       #know {
-        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
         font-size: 28px;
         line-height: 1.2;
+      }
+      #know b {
         font-weight: 600;
+      }
+      #know i {
+        width: 10px;
+        height: 10px;
+        margin-bottom: 6px;
+        border: solid var(--soft);
+        border-width: 0 2.5px 2.5px 0;
+        transform: rotate(45deg);
+      }
+      #know:disabled i {
+        display: none;
+      }
+      #know:disabled {
+        color: inherit;
+        cursor: default;
+      }
+      #projs {
+        position: absolute;
+        z-index: 6;
+        width: 300px;
+        list-style: none;
+        margin: 4px 0 0;
+        padding: 6px;
+        border-radius: 16px;
+        background: #121723;
+      }
+      #projs button {
+        width: 100%;
+        min-height: 48px;
+        padding: 8px 14px;
+        border-radius: 10px;
+        text-align: start;
+      }
+      #projs button:hover,
+      #projs button:focus-visible {
+        background: #ffffff14;
+      }
+      #projs [aria-current] {
+        font-weight: 600;
+      }
+      #projs small {
+        display: block;
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--soft);
       }
       #bar {
         display: flex;
@@ -174,7 +224,7 @@
         margin: 8px 0 0;
         padding: 6px;
         border-radius: 16px;
-        background: var(--panel);
+        background: #121723;
         max-height: 46vh;
         overflow: auto;
       }
@@ -192,6 +242,14 @@
         display: block;
         color: var(--soft);
         font-size: 13px;
+      }
+      #sug .said {
+        margin-top: 2px;
+        color: #c3cad6;
+      }
+      #sug mark {
+        background: none;
+        color: #ffd98a;
       }
       #path {
         position: fixed;
@@ -492,7 +550,8 @@
     </style>
     <div id="top">
       <div>
-        <h2 id="know"></h2>
+        <button id="know" aria-haspopup="true" aria-expanded="false"><b></b><i aria-hidden="true"></i></button>
+        <ul id="projs" hidden></ul>
         <div id="bar"></div>
         <p id="built"></p>
         <p id="demo">רמות ההבנה לדוגמה</p>

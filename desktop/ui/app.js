@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { turn } from '../../core/level';
 import { cells, wire } from '../../look/cells.js';
 import { askText } from '../../look/ask.js';
+import { FIELD, index, search } from '../../look/search.js';
 
 const $ = (s) => document.querySelector(s),
   esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
@@ -435,20 +436,20 @@ function corner() {
   const a = focus ?? (at.tour === null ? at.a : null),
     rows = byArea(),
     r = rows.find((z) => z.i === a),
-    c = N.filter((x) => !x.t && x.b <= now && x.v >= 2).length,
     all = rows.reduce((z, x) => z + x.w, 0),
     built =
       live && D.debt && now >= days.length
         ? ` ${D.debt.built ? `השבוע נבנו ${parts(D.debt.built)}.` : 'השבוע לא נבנה קוד חדש.'}`
         : '',
-    head = r ? r.a.name : c ? `הבנת כבר ${parts(c)}` : 'אפשר להתחיל',
+    head = r ? r.a.name : (D.title ?? D.name),
     line = r
       ? `${r.p} מהפרויקט. ${r.s ? `הבנת ממנו ${pct(r.s)}%` : 'עוד לא התחלת כאן'}.`
-      : `${pct(score(N, now))}% מהפרויקט.${built}`,
+      : `הבנת ${pct(score(N, now))}% מהפרויקט.${built}`,
     key = JSON.stringify([a, head, line, rows.map((z) => [z.w, z.s])]);
   if (key === cornerKey) return;
   cornerKey = key;
-  $('#know').textContent = head;
+  $('#know b').textContent = head;
+  $('#know').disabled = !live || !!r;
   $('#built').textContent = line;
   const b = $('#bar');
   if (b.children.length !== rows.length)
@@ -1200,13 +1201,40 @@ function drawTour() {
 /* שאלות וחיפוש */
 const q = $('#q'),
   sug = $('#sug');
+/* אותו מנוע כמו בטלפון. נבנה מחדש רק כשהנתונים התחלפו */
+let ix = null,
+  ixOf = null;
+function book() {
+  if (ixOf === N) return ix;
+  ixOf = N;
+  return (ix = index([
+    ...N.map((x) => ({
+      id: x.i,
+      boost: x.x ? 1 : 0.55,
+      title: x.x?.t ?? x.h,
+      name: x.n,
+      file: x.f,
+      idea: x.x?.idea ?? x.d,
+      ex: x.x?.ex,
+      why: x.x?.why,
+      alt: x.x?.alt,
+      lines: Object.values(x.x?.lines ?? {}).join('\n'),
+      q: x.x?.q,
+    })),
+    ...T.map((r, i) => ({ id: `route:${i}`, boost: 1.1, title: r.q })),
+    ...(D.decisions ?? []).map((d) => ({
+      id: `dec:${d.id}`,
+      title: d.title,
+      idea: d.answer,
+      why: d.why,
+      alt: `${d.alternative} ${d.price}`,
+    })),
+  ]));
+}
 function suggest() {
   const t = q.value.trim().toLowerCase(),
-    hit = t
-      ? N.filter((x) => (title(x) + ' ' + x.n + ' ' + x.d + ' ' + x.f).toLowerCase().includes(t)).sort(
-          (a, b) => !!b.x - !!a.x || b.w - a.w,
-        )
-      : [];
+    found = t ? search(book(), t, 60) : [],
+    hit = found.filter((r) => typeof r.id === 'number');
   const li = (h, f) => {
     const l = document.createElement('li'),
       b = document.createElement('button');
@@ -1220,16 +1248,22 @@ function suggest() {
     return l;
   };
   sug.replaceChildren(
-    ...T.map((x, i) => [x.q, () => startTour(i)])
-      .filter((x) => !t || x[0].includes(q.value.trim()))
-      .map((x) => li(esc(x[0]) + '<small>מסלול מודרך בתוך הקוד</small>', x[1])),
-    ...(D.decisions ?? [])
-      .filter((d) => t && (d.title + ' ' + d.answer).toLowerCase().includes(t))
-      .slice(0, 4)
-      .map((d) => li(`${esc(d.title)}<small>החלטה בפרויקט</small>`, () => go({ dec: d.id }))),
-    ...hit
-      .slice(0, 7)
-      .map((x) => li(`${nm(x)}<small>${esc(A[x.a].name)}${x.f ? ', ' + esc(base(x.f)) : ''}</small>`, () => go({ n: x.i }))),
+    ...(t
+      ? found.slice(0, 9).map((r) => {
+          const said = r.bits.map(([s, on]) => (on ? `<mark>${esc(s)}</mark>` : esc(s))).join('');
+          if (typeof r.id === 'number') {
+            const x = N[r.id];
+            return li(
+              `${nm(x)}<small>${esc(A[x.a].name)}${x.f ? ', ' + esc(base(x.f)) : ''}</small>${x.x && said ? `<small class="said">${r.field === 'idea' ? '' : `${FIELD[r.field]}: `}${said}</small>` : ''}`,
+              () => go({ n: x.i }),
+            );
+          }
+          const [kind, id] = r.id.split(/:(.*)/);
+          return kind === 'route'
+            ? li(`${esc(T[id].q)}<small>מסלול מודרך בתוך הקוד</small>`, () => startTour(+id))
+            : li(`${esc(D.decisions.find((d) => d.id === id).title)}<small>החלטה בפרויקט</small>`, () => go({ dec: id }));
+        })
+      : T.map((x, i) => li(`${esc(x.q)}<small>מסלול מודרך בתוך הקוד</small>`, () => startTour(i)))),
   );
   if (!sug.children.length) {
     const l = document.createElement('li');
@@ -1238,7 +1272,7 @@ function suggest() {
     sug.append(l);
   }
   sug.hidden = false;
-  at.hits = hit.length ? hit.map((x) => x.i) : null;
+  at.hits = hit.length ? hit.slice(0, 20).map((r) => r.id) : null;
   light();
 }
 q.oninput = q.onfocus = suggest;
@@ -1635,10 +1669,7 @@ function status() {
     if (label) add(label, f, d);
     c.append(d);
   };
-  row('פרויקט', `${D.name}${s.branch && s.branch !== 'HEAD' ? `, ענף ${s.branch}` : ''}`, 'להחליף', async () => {
-    const d = await B.pick().catch(() => null);
-    if (d) location.reload();
-  });
+  row('פרויקט', `${D.title ?? D.name}${s.branch && s.branch !== 'HEAD' ? `, ענף ${s.branch}` : ''}`);
   row('GitHub', { ok: 'נבדק כל 5 דקות', none: 'אין ריפו מרוחק', error: 'אין כרגע חיבור' }[s.remote]);
   row(
     'ההסברים',
@@ -1668,6 +1699,52 @@ function status() {
     );
   else row('Claude Code', 'לא חובה. משלים הסברים לקוד ישן', linking ? 'לבדוק שוב' : 'לחבר', linking ? relink : connect);
 }
+/* ---- החלפת פרויקט: לחיצה על השם למעלה ---- */
+const projs = $('#projs'),
+  shutProjs = () => {
+    projs.hidden = true;
+    $('#know').setAttribute('aria-expanded', false);
+  };
+$('#know').onclick = async () => {
+  if (!projs.hidden) return shutProjs();
+  const list = await B.projects().catch(() => []);
+  projs.replaceChildren(
+    ...[...list, null].map((p) => {
+      const l = document.createElement('li'),
+        b = document.createElement('button');
+      b.innerHTML = p
+        ? `${esc(p.title)}${p.on ? '<small>פתוח עכשיו</small>' : p.here ? '' : '<small>יירד מ-GitHub בפעם הראשונה</small>'}`
+        : 'תיקייה אחרת במחשב...';
+      if (p?.on) b.setAttribute('aria-current', true);
+      b.onclick = async () => {
+        if (p?.on) return shutProjs();
+        projs.querySelectorAll('button').forEach((x) => (x.disabled = true));
+        if (p) b.innerHTML = `${esc(p.title)}<small>${p.here ? 'נפתח...' : 'יורד מ-GitHub...'}</small>`;
+        try {
+          if (await (p ? B.swap(p.name) : B.pick())) return location.reload();
+          shutProjs();
+        } catch (x) {
+          b.innerHTML = `${p ? esc(p.title) : 'תיקייה אחרת במחשב...'}<small>${esc(msg(x))}</small>`;
+          projs.querySelectorAll('button').forEach((x) => (x.disabled = false));
+        }
+      };
+      l.append(b);
+      return l;
+    }),
+  );
+  projs.hidden = false;
+  $('#know').setAttribute('aria-expanded', true);
+  projs.querySelector('button')?.focus();
+};
+addEventListener('pointerdown', (e) => {
+  if (!projs.hidden && !projs.contains(e.target) && !$('#know').contains(e.target)) shutProjs();
+});
+projs.onkeydown = (e) => {
+  if (e.key !== 'Escape') return;
+  e.stopPropagation();
+  shutProjs();
+  $('#know').focus();
+};
 let libNote = '';
 async function connectLib() {
   if (libNote.startsWith('התחבר')) return;

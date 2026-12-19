@@ -1,4 +1,4 @@
-export type Lang = 'python' | 'javascript' | 'typescript';
+export type Lang = 'python' | 'javascript' | 'typescript' | 'tsx';
 export type Tier = 'core' | 'infra' | 'extension';
 export type Kind = 'function' | 'method' | 'class' | 'file' | 'opaque';
 export type Level = 0 | 1 | 2 | 3 | 4;
@@ -60,6 +60,8 @@ export interface FileFacts {
   lang?: Lang;
   units: Unit[];
   imports: ImportRef[];
+  /** השם שיוצא ב-export default, אם יש כזה */
+  main?: string;
   lines: number;
   parseErrors: number;
 }

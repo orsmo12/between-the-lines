@@ -18,6 +18,7 @@ for (const f of [
   'tree-sitter-python/tree-sitter-python.wasm',
   'tree-sitter-javascript/tree-sitter-javascript.wasm',
   'tree-sitter-typescript/tree-sitter-typescript.wasm',
+  'tree-sitter-typescript/tree-sitter-tsx.wasm',
 ])
   copyFileSync('node_modules/' + f, 'dist/' + f.split('/').pop());
 
@@ -68,6 +69,6 @@ swap(/<link\s+rel="stylesheet"\s+href="https:[^>]+>/, `${csp}<link rel="styleshe
 swap(/<script type="importmap">[\s\S]*?<\/script>\s*/, '');
 if (/https?:\/\//.test(html)) throw new Error('build: נשארה כתובת חיצונית בדף');
 writeFileSync(D + '/ui/index.html', html);
-for (const f of ['tree-sitter', 'tree-sitter-python', 'tree-sitter-javascript', 'tree-sitter-typescript'])
+for (const f of ['tree-sitter', 'tree-sitter-python', 'tree-sitter-javascript', 'tree-sitter-typescript', 'tree-sitter-tsx'])
   copyFileSync(`dist/${f}.wasm`, `${D}/${f}.wasm`);
 copyFileSync('desktop/connect-claude.cmd', `${D}/connect-claude.cmd`);

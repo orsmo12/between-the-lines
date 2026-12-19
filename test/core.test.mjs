@@ -92,6 +92,26 @@ test('קישור: ייבוא, מרחב משותף, onclick, ומשתנה מקו�
   assert.deepEqual([...s.usedBy.get('u/a.js::function::openIt')], ['u/b.js::function::draw']);
   assert.equal(s.calledBy.size, 0);
 });
+test('React: תגית מפעילה רכיב, ייבוא ברירת מחדל ו-lazy מגיעים לפונקציה', () => {
+  const long = (n, inside) =>
+      `export default function ${n}({ a, b }) {\n  const c = a ? b : a + b;\n  return <div onClick={() => c}>{c ? ${inside} : null}<b>{a}</b></div>;\n}\n`,
+    files = {
+      'src/App.jsx': `import Table from './Table';\nconst Late = lazy(() => import('./Late'));\n${long('App', '<><Table a={1} /><Late /></>')}`,
+      'src/Table.jsx': long('Table', '<i />'),
+      'src/Late.tsx': long('Late', '<i />'),
+    },
+    facts = Object.entries(files).map(([p, t]) => c.extract(p, t)),
+    gr = c.buildGraph(facts, c.DEFAULT_CONFIG);
+  assert.deepEqual(
+    facts.map((f) => f.parseErrors),
+    [0, 0, 0],
+  );
+  assert.deepEqual([...gr.uses.get('src/App.jsx::function::App')].sort(), [
+    'src/Late.tsx::function::Late',
+    'src/Table.jsx::function::Table',
+  ]);
+});
+
 test('משקלים: תמיד 100, שכבה ריקה מתחלקת, תיקון ידני משנה', () => {
   const f = { 'a.py': PY(), 'b.py': 'X = 1\n', 'c.sql': 'create table x (id int);' };
   for (const tiers of [

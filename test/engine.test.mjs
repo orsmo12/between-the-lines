@@ -566,6 +566,7 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
     /* GitHub מדומה מעל אותו ריפו: אותן כתובות, אותם קודי שגיאה */
     let offline = false,
       race = null;
+    const gets = [];
     const show = (f) => g(up, 'show', `phone:${f}`),
       reply = (status, body = '') => ({ ok: status < 300, status, text: async () => body, json: async () => JSON.parse(body) });
     put('localStorage', {
@@ -582,7 +583,20 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
       if (opt.headers.Authorization && opt.headers.Authorization !== 'Bearer good') return reply(401);
       if (u.pathname.endsWith('/commits/HEAD'))
         return u.pathname.includes('/o/data/') ? reply(200, g(up, 'rev-parse', 'main')) : reply(404);
+      if (u.pathname.endsWith('/contents/')) {
+        gets.length = 0;
+        const rows = g(up, 'ls-tree', 'phone').trim().split('\n');
+        return reply(
+          200,
+          JSON.stringify(
+            rows
+              .map((l) => /^\d+ (\w+) (\w+)\t(.+)$/.exec(l))
+              .map(([, t, sha, name]) => ({ name, sha, type: t === 'tree' ? 'dir' : 'file' })),
+          ),
+        );
+      }
       if (!f) return reply(200, '{}');
+      if (opt.method !== 'PUT') gets.push(f);
       let text;
       try {
         text = show(f);
@@ -663,11 +677,46 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
     await ph.run();
     assert.equal(ph.status().s, 'מעודכן');
 
+    /* פרויקט שני: מופיע לבד, עובר אליו מיד, והתשובות של כל אחד הולכות לתיקייה שלו */
+    const two = join(s.top, 'two');
+    g(s.top, 'clone', '-q', '-b', 'phone', up, two);
+    mkdirSync(join(two, 'other'));
+    writeFileSync(join(two, 'other/brain.json'), JSON.stringify({ ...ph.brain, title: 'השני', seen: [] }));
+    g(two, 'add', '.');
+    g(two, 'commit', '-qm', 'other');
+    g(two, 'push', '-q', 'origin', 'phone');
+    await ph.run();
+    assert.deepEqual(
+      ph.projects().map((x) => [x.name, x.title, x.here]),
+      [
+        ['proj', 'a', true],
+        ['other', 'השני', true],
+      ],
+    );
+    await ph.run();
+    assert.deepEqual(gets, [], 'פרויקט שלא השתנה לא יורד שוב');
+    offline = true;
+    await ph.use('other');
+    ph.answer(
+      ph.parts().find((x) => x.id === A),
+      'read',
+      true,
+    );
+    await ph.busy;
+    await ph.use('proj');
+    assert.equal(ph.mine.length, 0, 'התשובה שייכת רק לפרויקט השני');
+    assert.equal(ph.waiting, 1);
+    offline = false;
+    await ph.run();
+    assert.equal(parseAnswers(show('other/answers.jsonl')).length, 1, 'נשלחה גם כשפרויקט אחר פתוח');
+    await e.syncPhone();
+    assert.equal(parseAnswers(show('other/answers.jsonl')).length, 1, 'המחשב לא נוגע בפרויקט אחר');
+
     const q = p();
     writeFileSync(join(s.a, 'one.py'), readFileSync(join(s.a, 'one.py'), 'utf8').replace('* 1 +', '* 5 +'));
     await e.refresh();
     const before = await level();
-    ph.mine = [];
+    ph.mine.length = 0;
     ph.answer({ ...q, b: 'קוד ישן' }, 'review', false);
     await ph.busy;
     await e.syncPhone();

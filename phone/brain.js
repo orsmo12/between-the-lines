@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -20,16 +19,6 @@ export class Brain {
     this.cam = new THREE.PerspectiveCamera(38, 1, 0.01, 50);
     this.cam.position.set(3.4, 1, 2.4);
     this.look = V(0, 0, 0);
-    this.ctl = new OrbitControls(this.cam, canvas);
-    Object.assign(this.ctl, {
-      enableDamping: true,
-      dampingFactor: 0.08,
-      enablePan: false,
-      minDistance: 0.25,
-      maxDistance: 9,
-      rotateSpeed: 0.7,
-      autoRotateSpeed: 0.5,
-    });
     this.comp = new EffectComposer(this.r);
     this.comp.addPass(new RenderPass(this.scene, this.cam));
     this.comp.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.42, 0.18));
@@ -41,35 +30,134 @@ export class Brain {
       px: { value: 1 },
       N: { value: 1 },
       dim: { value: 1 },
+      thin: { value: 1 },
     };
     this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     /* 0 = מלא, 1 = פחות חד, 2 = בלי זוהר. יורד לבד כשהטלפון לא עומד בקצב */
     this.quality = quality.get();
     this.saveQuality = quality.set;
     this.labels = [];
+    this.names = [];
     this.free = { top: 0, bottom: 0 };
     this.mode = { k: 'home', area: null };
     this.flash = [];
     this.on = false;
     this.slow = [];
-    let down = null;
-    canvas.addEventListener('pointerdown', (e) => {
-      down = [e.clientX, e.clientY];
-      this.touched = performance.now();
-      this.ctl.autoRotate = false;
-      if (this.ctl.enabled) this.fly = null;
-    });
-    canvas.addEventListener('pointermove', () => down && (this.touched = performance.now()));
-    canvas.addEventListener('pointercancel', () => (down = null));
-    canvas.addEventListener('pointerup', (e) => {
-      if (!down) return;
-      const [dx, dy] = [e.clientX - down[0], e.clientY - down[1]];
-      down = null;
-      if (Math.hypot(dx, dy) < 9) return this.onpick?.(this.pick(e.clientX, e.clientY));
-      if (!this.ctl.enabled && Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx)) this.onswipe?.(dy < 0 ? 1 : -1);
-    });
+    /* סביב מה מסתובבים. בבית זה "למעלה" של העולם, ובמסלול הכיוון של הדרך */
+    this.axis = UP.clone();
+    this.spin = 0;
+    this.drift = [0, 0];
+    this.hands(canvas);
     addEventListener('resize', () => this.on && this.size());
     document.addEventListener('visibilitychange', () => this.on && this.start());
+  }
+  /** אצבע אחת מסובבת. שתי אצבעות מקרבות אל מה שביניהן ומזיזות. נגיעה קצרה בוחרת */
+  hands(canvas) {
+    const on = new Map();
+    let start = null,
+      moved = false,
+      pinch = null;
+    const two = () => {
+      const [a, b] = [...on.values()];
+      return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
+    };
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      on.set(e.pointerId, [e.clientX, e.clientY]);
+      this.touched = performance.now();
+      this.drift = [0, 0];
+      if (on.size === 1) [start, moved] = [[e.clientX, e.clientY], false];
+      pinch = on.size === 2 ? two() : null;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const was = on.get(e.pointerId);
+      if (!was || !this.S) return;
+      this.touched = performance.now();
+      const [dx, dy] = [e.clientX - was[0], e.clientY - was[1]];
+      if (!moved && on.size === 1 && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 9) return;
+      on.set(e.pointerId, [e.clientX, e.clientY]);
+      if (!moved) {
+        moved = true;
+        this.take();
+        this.onplay?.();
+      }
+      if (on.size === 1) {
+        this.turn(dx, dy);
+        this.drift = [dx, dy];
+      } else if (on.size === 2 && pinch) {
+        const now = two();
+        this.slide(now.x - pinch.x, now.y - pinch.y);
+        this.zoom(pinch.d / Math.max(20, now.d), now.x, now.y);
+        pinch = now;
+      }
+    });
+    const up = (e) => {
+      if (!on.delete(e.pointerId)) return;
+      pinch = null;
+      if (on.size || e.type === 'pointercancel') return void (moved = true);
+      if (!moved) this.onpick?.(this.pick(e.clientX, e.clientY), e.clientX, e.clientY);
+    };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.touched = performance.now();
+        this.take();
+        this.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.005), e.clientX, e.clientY);
+        this.onplay?.();
+      },
+      { passive: false },
+    );
+  }
+  /** המשתמש לקח את ההגה: עוצרים טיסה ותנועה עצמית, מהמקום שבו המצלמה נמצאת */
+  take() {
+    if (this.fly) this.axis.copy(this.cam.up);
+    this.fly = null;
+    this.spin = 0;
+    this.side = null;
+  }
+  turn(dx, dy) {
+    const v = this.cam.position
+        .clone()
+        .sub(this.look)
+        .applyAxisAngle(this.axis, -dx * 0.0065),
+      right = this.axis.clone().cross(v).normalize(),
+      phi = v.angleTo(this.axis),
+      to = Math.max(0.3, Math.min(Math.PI - 0.3, phi - dy * 0.0065));
+    v.applyAxisAngle(right, to - phi);
+    this.cam.position.copy(this.look).add(v);
+    this.cam.up.copy(this.axis);
+  }
+  /** כמה מרחק במוח שווה פיקסל אחד, במישור שמסתכלים עליו */
+  far = () => this.cam.position.distanceTo(this.look) > 1.5;
+  unit = () => (2 * TAN * this.cam.position.distanceTo(this.look)) / this.h;
+  sides() {
+    const f = this.look.clone().sub(this.cam.position).normalize(),
+      right = f.clone().cross(this.cam.up).normalize();
+    return [right, right.clone().cross(f)];
+  }
+  slide(dx, dy) {
+    const u = this.unit(),
+      [right, up] = this.sides(),
+      d = right.multiplyScalar(-dx * u).addScaledVector(up, dy * u);
+    /* לא מאבדים את המוח מחוץ למסך */
+    if (this.look.clone().add(d).length() > 1.5) return;
+    this.look.add(d);
+    this.cam.position.add(d);
+  }
+  /** מתקרבים אל מה שמתחת לאצבעות, ולא אל מרכז המסך */
+  zoom(k, x, y) {
+    const v = this.cam.position.clone().sub(this.look),
+      f = Math.max(0.28, Math.min(8, v.length() * k)) / v.length(),
+      u = this.unit(),
+      [right, up] = this.sides(),
+      cy = this.h / 2 - (this.shift ?? 0),
+      d = right.multiplyScalar((x - this.w / 2) * u).addScaledVector(up, (cy - y) * u);
+    if (f < 1 || this.look.length() < 1.5) this.look.addScaledVector(d, 1 - f);
+    if (this.look.length() > 1.5) this.look.setLength(1.5);
+    this.cam.position.copy(this.look).addScaledVector(v, f);
   }
   data(parts, edges, areas) {
     this.parts = parts;
@@ -127,19 +215,71 @@ export class Brain {
       c = ids?.length ? this.mid(ids) : V(0, 0.04, 0),
       r = ids?.length ? Math.max(0.45, ...ids.map((i) => this.pos[i].distanceTo(c))) : 1.2;
     this.aim(c, r, ids?.length ? c.clone().normalize() : V(0.86, 0.2, 0.5));
-    this.ctl.autoRotate = !this.calm.matches && area === null;
+    this.spin = !this.calm.matches && area === null ? 0.05 : 0;
     this.light();
   }
   /** תא אחד וכל מי שמחובר אליו */
-  cell(i) {
-    this.drop();
-    this.mode = { k: 'cell', i };
+  cell(i, keep = false) {
+    if (!keep) this.drop();
+    this.mode = { k: 'cell', i, at: performance.now() };
+    this.spin = 0;
     const near = [...new Set([...this.N[i].up, ...this.N[i].down])]
       .map((k) => this.pos[k].distanceTo(this.pos[i]))
       .sort((a, b) => a - b);
-    this.aim(this.pos[i], Math.min(0.55, Math.max(0.28, near[3] ?? 0.3)), this.pos[i].clone().normalize());
-    this.ctl.autoRotate = false;
+    this.aim(
+      this.pos[i],
+      Math.min(0.8, Math.max(0.28, near[Math.min(3, near.length - 1)] ?? 0.3)),
+      this.pos[i].clone().normalize(),
+    );
     this.light();
+  }
+  /** כל המסלול בבת אחת */
+  all(s, real) {
+    this.lay(s, real);
+    this.path.children.forEach((t) => (t.material.uniforms.on.value = 0.6));
+    this.mode = { k: 'all', on: new Set([...s, ...this.via]) };
+    this.spin = 0;
+    this.side = null;
+    /* מסתכלים מהצד שבו התחנות הכי רחוקות זו מזו על המסך, כדי שהשמות לא יעלו זה על זה */
+    const c = this.mid(s),
+      { w, h, gap } = this.room();
+    let best = null;
+    for (let k = 0; k < 48; k++) {
+      const a = (k * 2 * Math.PI) / 16,
+        y = [-0.35, 0.15, 0.6][k >> 4],
+        dir = V(Math.cos(a), y, Math.sin(a)).normalize(),
+        right = dir.clone().negate().cross(UP).normalize(),
+        up = right.clone().cross(dir.clone().negate()),
+        p = s.map((i) => this.pos[i].clone().sub(c)).map((q) => [q.dot(right), q.dot(up)]),
+        [x0, x1, z0, z1] = [0, 1].flatMap((m) => [Math.min(...p.map((q) => q[m])), Math.max(...p.map((q) => q[m]))]),
+        dist = Math.max(0.5, (x1 - x0) / 2 / (TAN * ((w * 0.62) / h)), (z1 - z0) / 2 / (TAN * ((gap * 0.72) / h))),
+        to = c
+          .clone()
+          .addScaledVector(right, (x0 + x1) / 2)
+          .addScaledVector(up, (z0 + z1) / 2);
+      let near = 9;
+      p.forEach(([x, z], m) =>
+        p.slice(m + 1).forEach(([u, t]) => (near = Math.min(near, Math.hypot((x - u) * 0.6, z - t) / dist))),
+      );
+      if (!best || near > best.near) best = { near, dir, dist, to };
+    }
+    this.to(best.to.clone().addScaledVector(best.dir, best.dist), best.to, UP.clone());
+    this.light();
+  }
+  /** שיטוט: כל המסלול נשאר דולק, והמצלמה נשארת איפה שהמשתמש שם אותה */
+  roam(s) {
+    this.path.children.forEach((t) => (t.material.uniforms.on.value = Math.max(0.5, t.material.uniforms.on.value)));
+    this.mode = { k: 'roam', on: new Set([...s, ...this.via]) };
+    this.light();
+  }
+  lay(s, real) {
+    const key = s.join();
+    if (this.laid === key && this.path) return;
+    this.drop();
+    this.path = new THREE.Group();
+    this.via = wire(this.path, this.U, this.N, this.pos, s, real?.length ? real : null);
+    this.laid = key;
+    this.scene.add(this.path);
   }
   /** תחנה במסלול והדרך לתחנה הבאה. הנוכחית תמיד למעלה והבאה מתחתיה, כך שההתקדמות היא למטה */
   leg(s, real, k) {
@@ -147,12 +287,7 @@ export class Brain {
       sig = [key, k, ...Object.values(this.room())].join();
     /* רענון ברקע לא מזיז את המצלמה */
     if (this.mode.sig === sig && this.path) return this.light();
-    if (this.mode.k !== 'leg' || this.mode.key !== key || !this.path) {
-      this.drop();
-      this.path = new THREE.Group();
-      wire(this.path, this.U, this.N, this.pos, s, real?.length ? real : null);
-      this.scene.add(this.path);
-    }
+    this.lay(s, real);
     const a = s[k],
       b = s[k + 1] ?? s[k - 1],
       on = new Set([a, s[k + 1] ?? a]);
@@ -162,7 +297,7 @@ export class Brain {
       if (mine) t.userData.ends.forEach((i) => on.add(i));
     });
     this.mode = { k: 'leg', key, sig, on, cur: a };
-    this.ctl.enabled = false;
+    this.spin = 0;
     /* בתחנה האחרונה אין "הבאה", ולכן היא עומדת במרכז */
     const last = s[k + 1] === undefined,
       c = last ? this.pos[a].clone() : this.mid([a, b]),
@@ -219,7 +354,7 @@ export class Brain {
     const { k, area, i: me, on, cur } = this.mode,
       near = k === 'cell' ? new Set([...this.N[me].up, ...this.N[me].down]) : null;
     this.N.forEach((x, i) => {
-      const own = k === 'leg' ? on.has(i) : k === 'cell' ? i === me : area === null || x.a === area,
+      const own = on ? on.has(i) : k === 'cell' ? i === me : area === null || x.a === area,
         lit = x.t ? 0.5 : x.v / 4;
       this.goal[i * 4] = k === 'home' && area !== null && own ? Math.max(0.75, lit) : lit;
       this.goal[i * 4 + 1] = own ? 1 : k === 'home' ? 0 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
@@ -230,6 +365,9 @@ export class Brain {
     this.flash.push({ i, t: -0.5 }, ...[...this.N[i].up, ...this.N[i].down].map((j) => ({ i: j, t: -0.85, k: 0.45 })));
   }
   pick(x, y) {
+    /* נגיעה בשם שווה לנגיעה בתא */
+    const hit = this.names.find((n) => n.box && x > n.box[0] - 6 && x < n.box[2] + 6 && y > n.box[1] - 6 && y < n.box[3] + 6);
+    if (hit) return hit.i;
     let best = -1,
       d = 30;
     this.N.forEach((n, i) => {
@@ -305,20 +443,23 @@ export class Brain {
       if (fly.t === 1) {
         this.fly = null;
         this.rest = cam.position.clone();
-        this.ctl.target.copy(this.look);
-        this.ctl.enabled = this.mode.k !== 'leg';
+        this.axis.copy(fly.u1);
         this.swayAt = this.U.time.value;
       }
     }
-    if (!this.fly && this.ctl.enabled) {
-      this.ctl.update();
-      this.look.copy(this.ctl.target);
-    } else {
-      /* במסלול המצלמה נושמת קצת, כדי שהעומק יורגש */
-      if (!this.fly && this.side && !still)
+    if (!this.fly) {
+      const [dx, dy] = this.drift,
+        idle = performance.now() - (this.touched ?? -1e9) > 60;
+      if (idle && Math.hypot(dx, dy) > 0.2) {
+        this.turn(dx, dy);
+        this.drift = [dx * Math.exp(-dt * 4), dy * Math.exp(-dt * 4)];
+        this.touched = performance.now() - 100;
+      } else if (this.spin) this.turn((-this.spin * dt) / 0.0065, 0);
+      /* במסלול המצלמה נושמת קצת, כדי שהעומק יורגש */ else if (this.side && !still)
         cam.position.copy(this.rest).addScaledVector(this.side, Math.sin((this.U.time.value - this.swayAt) * 0.5));
-      cam.lookAt(this.look);
     }
+    cam.lookAt(this.look);
+    this.U.thin.value = Math.max(0.1, Math.min(1, cam.position.distanceTo(this.look) / 0.9));
     const shift = (this.free.bottom - this.free.top) / 2;
     this.shift = (this.shift ?? shift) + (shift - (this.shift ?? shift)) * e(6);
     cam.setViewOffset(this.w, this.h, 0, this.shift, this.w, this.h);
@@ -334,9 +475,73 @@ export class Brain {
   }
   /** תוויות: at = תא, או שני תאים ואז התווית באמצע הדרך ביניהם */
   place() {
+    const show = !(this.fly && this.fly.t < 0.55);
     for (const l of this.labels) {
-      const [x, y, z] = this.xy(Array.isArray(l.at) ? this.mid(l.at) : this.pos[l.at]);
-      l.put(x, y, z < 1 && !(this.fly && this.fly.t < 0.55));
+      const [x, y, z] = this.xy(l.at?.isVector3 ? l.at : Array.isArray(l.at) ? this.mid(l.at) : this.pos[l.at]);
+      l.put(x, y, z < 1 && show);
+    }
+    this.near(show);
+  }
+  /**
+   * שמות שמופיעים כשמתקרבים. must = תאים שתמיד מקבלים שם אם יש מקום (תחנות, שכנים).
+   * מחושב כמה פעמים בשנייה, והמיקום מתעדכן בכל תמונה.
+   */
+  near(show) {
+    const { say } = this;
+    if (!say) return;
+    const now = performance.now();
+    if (now - (this.named ?? 0) > 180 || !show) {
+      this.named = now;
+      const had = new Set(this.names.map((n) => n.i)),
+        must = new Map((say.must ?? []).map((i, k) => [i, k])),
+        far = this.cam.position.distanceTo(this.look),
+        out = [];
+      if (show)
+        for (let i = 0; i < this.N.length; i++) {
+          if (!must.has(i) && (!say.close || far > 1.5)) continue;
+          const d = this.cam.position.distanceTo(this.pos[i]);
+          if (!must.has(i) && d > far + 0.45) continue;
+          const [x, y, z] = this.xy(this.pos[i]);
+          if (z > 1 || x < 14 || x > this.w - 14 || y < this.free.top + 4 || y > this.h - this.free.bottom - 24) continue;
+          const mid = Math.hypot(x / this.w - 0.5, (y - this.h / 2 + (this.shift ?? 0)) / this.h);
+          out.push({
+            i,
+            s: must.has(i) ? must.get(i) * 0.01 - 9 : d + mid * 0.5 - (this.parts[i].x ? 0.15 : 0) - (had.has(i) ? 0.08 : 0),
+          });
+        }
+      say.draw(
+        this.names,
+        out
+          .sort((a, b) => a.s - b.s)
+          .slice(0, 26)
+          .map((o) => o.i),
+      );
+    }
+    const used = this.labels.map((l) => l.box).filter(Boolean),
+      clash = (b) => used.some((u) => b[0] < u[2] + 5 && b[2] + 5 > u[0] && b[1] < u[3] + 2 && b[3] + 2 > u[1]),
+      spots = this.names.map((n) => {
+        const [x, y, z] = this.xy(this.pos[n.i]);
+        return { n, x, y, on: show && z < 1 && x > 0 && x < this.w && y > this.free.top && y < this.h - this.free.bottom - 8 };
+      });
+    /* מספר של תחנה תמיד מופיע, גם כשאין מקום לשם שלה */
+    for (const { n, x, y, on } of spots) if (n.num && on) used.push([x - 13, y - 13, x + 13, y + 13]);
+    let left = 11;
+    for (const { n, x, y, on } of spots) {
+      const w = (n.w ??= n.e.offsetWidth),
+        h = (n.h ??= n.e.offsetHeight),
+        X = n.num ? x - w / 2 : Math.max(8, Math.min(this.w - w - 8, x - w / 2)),
+        Y = y + n.gap,
+        /* בתחנה בודקים רק את השם שמתחת למספר */
+        box = [X, n.num ? y + 16 : Y, X + w, Y + h],
+        fits = on && left > 0 && box[3] < this.h - this.free.bottom && box[0] > 2 && box[2] < this.w - 2 && !clash(box);
+      n.e.classList.toggle('vis', on && (fits || n.num));
+      n.e.classList.toggle('quiet', !fits);
+      n.e.style.transform = `translate(${X}px,${Y}px)`;
+      n.box = fits ? [box[0], Y, box[2], box[3]] : on && n.num ? [x - 13, y - 13, x + 13, y + 13] : null;
+      if (fits) {
+        used.push(box);
+        left--;
+      }
     }
   }
 }

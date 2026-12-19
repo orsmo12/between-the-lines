@@ -1051,6 +1051,7 @@ export class Engine {
             /* רמה מהשיטה הישנה, בלי תאריך. בלי הסימן הזה הטלפון היה נותן רמה גבוהה מדי */
             ...(this.state.nodes[n.id]?.level >= 2 && !this.state.nodes[n.id].due ? { old: 1 } : {}),
             ...(n.t ? { table: 1 } : {}),
+            ...(n.h ? { h: n.h } : {}),
             ...(pos ? { p: pos } : {}),
           },
           x = n.x;

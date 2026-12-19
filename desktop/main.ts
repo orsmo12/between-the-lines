@@ -165,6 +165,8 @@ on('edit', (id: string) => {
       `vscode://file/${encodeURI(join(e.root, u.file).replaceAll('\\', '/').replace(/^\//, ''))}:${u.start.row + 1}`,
     );
 });
+/** רק לכתובת הזו, ורק טקסט. הכתובת עצמה לא מגיעה מהמסך */
+on('ask', (text: unknown) => shell.openExternal(`https://claude.ai/new?q=${encodeURIComponent(String(text).slice(0, 4000))}`));
 
 void app
   .whenReady()

@@ -171,12 +171,14 @@ export function wire(into, U, N, pos, s, real) {
   const m = (i, k) => {
     const mine = legs.map((l, j) => [l[2], j]).filter((l) => l[0] === k);
     return new THREE.ShaderMaterial({
-      uniforms: { ...U, at: { value: i - mine[0][1] }, all: { value: mine.length }, on: { value: 0 } },
+      uniforms: { thin: { value: 1 }, ...U, at: { value: i - mine[0][1] }, all: { value: mine.length }, on: { value: 0 } },
       transparent: true,
       depthTest: false,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      vertexShader: 'varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      /* thin: כשמתקרבים הקו נשאר קו, ולא הופך לצינור שמסתיר הכול */
+      vertexShader:
+        'uniform float thin;varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position-normal*.0013*(1.-thin),1.);}',
       fragmentShader:
         'uniform float time,at,all,on;varying float u;void main(){float g=(at+u)/all,d=(g-fract(time*.35)*1.3+.15)*all,s=exp(-d*d*14.)*step(.9,on);gl_FragColor=vec4(vec3(.85,.9,1.)*(on*.45+s*1.5),1.);}',
     });

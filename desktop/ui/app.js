@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { turn } from '../../core/level';
 import { cells, wire } from '../../look/cells.js';
+import { askText } from '../../look/ask.js';
 
 const $ = (s) => document.querySelector(s),
   esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
@@ -619,7 +620,7 @@ function panel() {
       links: () => links,
     }[tab === 'test' ? 'why' : tab]();
     const more = live
-      ? `<div class="more"><button class="txt" data-edit>לפתוח בעורך</button>${x.v < 2 && !x.no ? '<button class="txt" data-read>קראתי, בלי בדיקה</button>' : ''}${x.v < 2 ? `<button class="txt" data-no>${x.no ? 'להחזיר ללמידה' : 'לא ללמוד את זה'}</button>` : ''}</div>`
+      ? `<div class="more"><button class="txt" data-claude>לשאול את Claude על זה</button><button class="txt" data-edit>לפתוח בעורך</button>${x.v < 2 && !x.no ? '<button class="txt" data-read>קראתי, בלי בדיקה</button>' : ''}${x.v < 2 ? `<button class="txt" data-no>${x.no ? 'להחזיר ללמידה' : 'לא ללמוד את זה'}</button>` : ''}</div>`
       : '';
     const main = due
       ? '<button class="go" data-test>מצא את הבאג</button>'
@@ -1010,6 +1011,7 @@ side.onclick = (e) => {
   if ('on' in b.dataset) return onward();
   if ('ask' in b.dataset) return askLesson(x);
   if ('edit' in b.dataset) return B.edit(x.id);
+  if ('claude' in b.dataset) return askClaude(x, b.dataset.claude === 'q');
   if ('read' in b.dataset) return answer(x, 'read', true);
   if ('no' in b.dataset)
     return B.waive(x.id, !x.no).then((r) => {
@@ -1043,6 +1045,29 @@ side.onclick = (e) => {
     return setTimeout(() => answer(x, 'review', ok, '', bug), calm ? 0 : 700);
   }
 };
+/** פותח את Claude עם השאלה וההקשר כבר כתובים. עובד עם כל חשבון, גם בלי Claude Code במחשב */
+function askClaude(x, tried) {
+  const called = (y) => y.x?.t ?? y.h ?? (y.n || y.f),
+    code = x.k ? x.k.split('\n') : [];
+  B.ask(
+    askText({
+      project: D.name,
+      title: called(x),
+      table: !!x.t,
+      file: x.f,
+      fn: x.t ? '' : x.n,
+      x: x.x?.idea,
+      lines: Object.keys(x.x?.lines ?? {}).map((i) => code[i]?.trim() ?? ''),
+      near: [...new Set([...x.up, ...x.down])].map((i) => called(N[i])),
+      q: tried &&
+        quiz && {
+          text: quiz.q ?? 'מצא את הבאג',
+          right: quiz.o?.[quiz.a],
+          because: quiz.because ?? `השורה המקורית היא ${quiz.bug?.was.trim()}`,
+        },
+    }),
+  );
+}
 const tries = {};
 /* הגעת לשאלה? אז קראת את ההסבר, וזה נשמר גם אם תצא באמצע */
 function keepRead(x) {
@@ -1086,7 +1111,7 @@ async function answer(x, kind, ok, because = '', bug = null) {
       ? 'נשאל שוב מחר.'
       : 'אפשר לקרוא שוב, ואז תגיע שאלה אחרת.';
   stage(
-    `<p class="won${ok ? ' yes' : ''}">${head}</p>${bug ? `<p>השורה המקורית:</p><pre class="line">${esc(bug.was.trim())}</pre><p>מה ששתלנו:</p><pre class="line bad">${esc(bug.now.trim())}</pre>` : because ? `<p class="lead">${esc(because)}</p>` : ''}<p class="soft">${live ? 'נשמר. ' : ''}${more}</p>`,
+    `<p class="won${ok ? ' yes' : ''}">${head}</p>${bug ? `<p>השורה המקורית:</p><pre class="line">${esc(bug.was.trim())}</pre><p>מה ששתלנו:</p><pre class="line bad">${esc(bug.now.trim())}</pre>` : because ? `<p class="lead">${esc(because)}</p>` : ''}<p class="soft">${live ? 'נשמר. ' : ''}${more}</p>${live ? '<button class="txt" data-claude="q">עוד לא ברור? לשאול את Claude</button>' : ''}`,
     ok || kind === 'review'
       ? `<button class="go" data-on>${at.tour !== null ? (at.stop < T[at.tour].s.length - 1 ? 'לחלק הבא' : 'לסיים') : 'חזרה למוח'}</button>`
       : `<button class="go" data-tab="why">לקרוא שוב</button>${at.tour !== null ? '<button class="go alt" data-on>להמשיך הלאה</button>' : ''}`,

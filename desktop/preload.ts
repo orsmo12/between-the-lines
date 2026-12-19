@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('btl', {
   auto: (v: boolean) => r.invoke('auto', v),
   library: () => r.invoke('library'),
   phone: (v: boolean) => r.invoke('phone', v),
+  ask: (text: string) => r.invoke('ask', text),
   connect: () => r.invoke('connect'),
   relink: () => r.invoke('relink'),
   question: (id: string, attempt: number) => r.invoke('question', id, attempt),

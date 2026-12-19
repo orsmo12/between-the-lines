@@ -1,6 +1,7 @@
 import { Brain } from './brain.js';
 import { Sync } from './sync.js';
 import { tomorrow, turn } from '../core/level';
+import { askText } from '../look/ask.js';
 
 const $ = (s) => document.querySelector(s),
   esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
@@ -33,11 +34,29 @@ try {
 }
 globalThis.brain = brain;
 let parts = [],
-  at = { s: 'route', route: +(store.get('btl.route') ?? 0) || 0, stop: null, area: null, cell: null, id: null, pool: 'route' };
+  at = {
+    s: 'route',
+    route: +(store.get('btl.route') ?? 0) || 0,
+    stop: null,
+    area: null,
+    cell: null,
+    id: null,
+    pool: 'route',
+    play: null,
+  };
 const B = () => sync.brain,
   color = (p) => B().areas[p.a].color,
   name = (p) => esc(p.x?.t ?? p.id.split('::').at(-1) ?? ''),
-  byId = (id) => parts.find((p) => p.id === id);
+  byId = (id) => parts.find((p) => p.id === id),
+  file = (p) => p.id.split('::')[0],
+  last = (p) => p.id.split('::').at(-1),
+  /* לתא בלי הסבר מוצג השם שלו בקוד. לקובץ יש לפעמים שם בעברית */
+  label = (p) =>
+    p.x
+      ? esc(p.x.t)
+      : p.h
+        ? esc(p.h)
+        : `<bdi dir="ltr">${esc(p.table || p.id.split('::').length > 2 ? last(p) : file(p).split('/').at(-1))}</bdi>`;
 
 /* ---- איפה כל חלק עומד. אותם סימנים כמו במחשב, ועוד "דילגת", שנשמר רק בטלפון הזה עד מחר ---- */
 let skips = {};
@@ -183,6 +202,18 @@ function go(next) {
 /* התקדמת? כשחוזרים למסלול הוא עובר לתחנה הבאה. אחרי טעות נשארים, כדי לראות את הסימן */
 let moved = false;
 const home = () => (depth() ? history.go(-depth()) : go({ s: 'route' }));
+/** למסך ראשי מכל עומק, בלי להשאיר צעדים ישנים מאחור */
+function root(next) {
+  if (!depth()) return go(next);
+  after = () => go(next);
+  history.go(-depth());
+}
+/** תא נפתח מעל המסך שממנו באת, ולכן "חזרה" מחזירה לשם */
+function visit(i) {
+  Object.assign(at, { cell: i, play: null });
+  history.pushState({ at: snap(), d: depth() + 1 }, '');
+  render();
+}
 let back = null,
   after = null;
 function open(html) {
@@ -203,10 +234,10 @@ addEventListener('popstate', (e) => {
   if (!e.state?.sheet) sheet.hidden = true;
   if (e.state?.at) {
     const same = open && e.state.at.s === at.s;
-    at = { ...e.state.at };
+    at = { ...e.state.at, play: null };
     if (main() && moved) at.stop = null;
     if (main()) moved = false;
-    if (!same) render();
+    if (!same || !open) render();
   }
   if (open) back?.focus?.();
   const f = after;
@@ -238,9 +269,9 @@ sheet.onclick = async (e) => {
   }
   if (b.dataset.r) {
     store.set('btl.route', b.dataset.r);
-    shut(() => go({ s: 'route', route: +b.dataset.r, stop: null }));
+    shut(() => root({ s: 'route', route: +b.dataset.r, stop: null, cell: null, play: null }));
   }
-  if (b.dataset.k) shut(() => go({ s: 'route', stop: +b.dataset.k }));
+  if (b.dataset.k) shut(() => root({ s: 'route', stop: +b.dataset.k, cell: null, play: null }));
   if (b.dataset.p) shut(() => start(byId(b.dataset.p), 'area'));
 };
 addEventListener('keydown', (e) => e.key === 'Escape' && !sheet.hidden && shut());
@@ -252,7 +283,7 @@ function render(keep) {
   $('#nav').hidden = !m;
   document.querySelectorAll('#nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.go === at.s));
   $('#gl').hidden = !m;
-  $('#tags').hidden = !m;
+  $('#tags').hidden = $('#names').hidden = !m;
   dot();
   ({ route, map, lesson, test })[at.s](keep);
   if (!m) brain?.stop();
@@ -260,7 +291,7 @@ function render(keep) {
 }
 $('#nav').onclick = (e) => {
   const s = e.target.closest('button')?.dataset.go;
-  if (s) go({ s, area: null, cell: null, stop: null });
+  if (s) root({ s, area: null, cell: null, stop: null, play: null });
 };
 /** כמה מהמסך תפוס למעלה ולמטה. המוח מתמקם במה שנשאר */
 function frame() {
@@ -270,19 +301,57 @@ function frame() {
   brain.free = { top: head?.bottom ?? 0, bottom: innerHeight - (card?.top ?? innerHeight - 80) };
 }
 /** שמות על המוח עצמו, צמודים לתאים */
+/* "ה-AI" לא נשבר לשתי שורות */
+const whole = (html) => html.replace(/[^\s<>]+-[^\s<>]+/g, '<span class="nb">$&</span>');
+const namesBox = $('#names');
+/** שמות שמופיעים כשמתקרבים. must = תאים שתמיד מקבלים שם, close = גם כל מה שקרוב למצלמה, num = מספרי תחנות */
+function names(must, close, num = new Map()) {
+  if (!brain) return;
+  namesBox.replaceChildren();
+  brain.names = [];
+  brain.named = 0;
+  brain.say = {
+    must,
+    close,
+    draw(now, ids) {
+      const want = new Set(ids);
+      for (const n of now) if (!want.has(n.i)) n.e.remove();
+      const keep = new Map(now.filter((n) => want.has(n.i)).map((n) => [n.i, n]));
+      brain.names = ids.map((i) => {
+        if (keep.has(i)) return keep.get(i);
+        const p = parts[i],
+          e = document.createElement('div');
+        e.className = `nm ${mark(p)}${p.x || p.h ? '' : ' raw'}`;
+        e.style.setProperty('--c', color(p));
+        e.innerHTML = `${num.has(i) ? `<i>${num.get(i)}</i>` : ''}<span>${p.x || p.h ? whole(label(p)) : label(p)}</span>`;
+        namesBox.append(e);
+        return { i, e, num: num.has(i), gap: num.has(i) ? -13 : 9 };
+      });
+    },
+  };
+}
 function tags(list) {
   const box = $('#tags');
   box.replaceChildren();
   if (!brain) return;
-  brain.labels = list.map(({ at, html, cls, side, grow = 0.5 }) => {
+  brain.labels = list.map(({ at, html, cls, side, grow = 0.5, tint, area }) => {
     const e = document.createElement('div');
     e.className = `tag ${cls}`;
-    /* "ה-AI" לא נשבר לשתי שורות */
-    e.innerHTML = html.replace(/[^\s<>]+-[^\s<>]+/g, '<span class="nb">$&</span>');
+    if (tint) e.style.setProperty('--c', tint);
+    e.innerHTML = whole(html);
     box.append(e);
     return {
       at,
+      area,
       put(x, y, on) {
+        if (area !== undefined) {
+          const [a, b] = [(this.w ??= e.offsetWidth) / 2 + 6, 15];
+          on &&=
+            brain.far() &&
+            !brain.labels.some(
+              (l) => l.area < area && l.box && x - a < l.box[2] && x + a > l.box[0] && y - b < l.box[3] && y + b > l.box[1],
+            );
+        }
         const w = innerWidth,
           h = (this.h ??= e.offsetHeight);
         e.classList.toggle('vis', on && y > brain.free.top - 20 && y < innerHeight - brain.free.bottom + 30);
@@ -292,10 +361,15 @@ function tags(list) {
             room = Math.max(120, (left ? x : w - x) - 58);
           e.style.width = `${room}px`;
           e.style.textAlign = left ? 'right' : 'left';
-          e.style.transform = `translate(${left ? Math.max(12, x - 42 - room) : Math.min(w - 12 - room, x + 42)}px,${y - 14 - (h - 28) * grow}px)`;
+          const X = left ? Math.max(12, x - 42 - room) : Math.min(w - 12 - room, x + 42),
+            Y = y - 14 - (h - 28) * grow;
+          e.style.transform = `translate(${X}px,${Y}px)`;
+          this.box = [X, Y, X + room, Y + h];
         } else {
           const ew = (this.w ??= e.offsetWidth);
-          e.style.transform = `translate(${Math.max(10, Math.min(w - ew - 10, x - ew / 2))}px,${y - h / 2}px)`;
+          const X = Math.max(10, Math.min(w - ew - 10, x - ew / 2));
+          e.style.transform = `translate(${X}px,${y - h / 2}px)`;
+          this.box = e.classList.contains('vis') ? [X, y - h / 2, X + ew, y + h / 2] : null;
         }
       },
     };
@@ -317,6 +391,7 @@ function current() {
 }
 function route() {
   const R = B().routes[at.route];
+  if (R && at.cell !== null) return cell(parts[at.cell], R);
   app.className = 'route';
   if (!R) {
     app.innerHTML =
@@ -325,6 +400,7 @@ function route() {
     frame();
     return brain?.home();
   }
+  if (at.play) return play(R);
   const s = stops(),
     k = Math.min(at.stop ?? current(), s.length - 1),
     p = s[k],
@@ -350,14 +426,15 @@ function route() {
       ${R.p?.length ? `<dl><dt>מקבל</dt><dd>${esc(R.p[k])}</dd>${s[k + 1] && brain && innerHeight > 700 ? '' : `<dt>מעביר</dt><dd>${esc(R.p[k + 1])}</dd>`}</dl>` : ''}
       ${left ? '' : '<p>סיימת את המסלול. כל התחנות דולקות.</p>'}
       ${act ? `<button class="go" id="act">${act}</button>` : '<p class="soft">עוד אין הסבר לתחנה הזו.</p>'}
-      <div class="two"><button id="prev"${k ? '' : ' disabled'}>הקודמת</button><button id="next"${k < s.length - 1 ? '' : ' disabled'}>הבאה</button></div></section>`;
+      <div class="two"><button id="prev"${k ? '' : ' disabled'}>הקודמת</button><button id="whole">כל הדרך</button><button id="next"${k < s.length - 1 ? '' : ' disabled'}>הבאה</button></div></section>`;
   app.style.setProperty('--hue', color(p));
-  const step = (d) => s[k + d] && go({ s: 'route', stop: k + d });
+  const step = (d) => s[k + d] && go({ s: 'route', stop: k + d, play: null });
   $('#act')?.addEventListener('click', () => start(p, 'route'));
   $('#due')?.addEventListener('click', () => start(dues()[0], 'due'));
   $('#prev').onclick = () => step(-1);
   $('#next').onclick = () => step(1);
   $('#pick').onclick = routes;
+  $('#whole').onclick = () => go({ play: 'all', stop: k });
   /* במסך נמוך אין מקום לתווית שעל הדרך, ולכן "מעביר" נשאר בכרטיס */
   tags([
     { at: R.s[k], cls: `ring here ${mark(p)}`, html: '' },
@@ -373,9 +450,69 @@ function route() {
   frame();
   if (brain) {
     brain.leg(R.s, R.r, k);
-    brain.onswipe = step;
-    brain.onpick = (i) => i === R.s[k + 1] && step(1);
+    names([], false);
+    /* נגעת במוח? הכרטיס מתכווץ, והמסלול כולו פתוח לשיטוט */
+    brain.onplay = () => go({ play: 'free', stop: k });
+    brain.onpick = (i) => (i === R.s[k + 1] ? step(1) : i >= 0 && i !== R.s[k] && visit(i));
   }
+}
+/** משחקים במוח: מסובבים, מתקרבים, ונוגעים בכל תא. התחנות ממוספרות, וגם תאים שהדרך עוברת בהם מקבלים שם */
+function play(R) {
+  const s = stops(),
+    k = Math.min(at.stop ?? current(), s.length - 1);
+  app.style.setProperty('--hue', color(s[k]));
+  app.innerHTML = `<header><button class="pick" id="pick" aria-haspopup="dialog"><h1>${esc(R.q)}</h1><span aria-hidden="true"></span></button></header>
+    <section class="card small"><p class="line"><span>לחץ על תא כדי לפתוח אותו</span>${at.play === 'all' ? '' : '<button id="whole">כל הדרך</button>'}</p>
+      <button class="go" id="focus">חזרה לתחנה ${k + 1}</button></section>`;
+  $('#pick').onclick = routes;
+  $('#focus').onclick = () => go({ play: null, stop: k });
+  $('#whole')?.addEventListener('click', () => go({ play: 'all' }));
+  tags([]);
+  frame();
+  if (!brain) return;
+  brain.lay(R.s, R.r);
+  if (at.play === 'all' && brain.mode.k !== 'all') brain.all(R.s, R.r);
+  if (at.play === 'free') brain.roam(R.s);
+  const here = R.s.slice(k, k + 2);
+  names([...new Set([...here, ...R.s, ...brain.via])], true, new Map(R.s.map((i, n) => [i, n + 1])));
+  brain.onplay = () => at.play !== 'free' && go({ play: 'free' });
+  brain.onpick = (i) => {
+    if (i < 0) return;
+    const n = R.s.indexOf(i);
+    n >= 0 ? go({ play: null, stop: n }) : visit(i);
+  };
+}
+/** תא אחד, מהמסלול או מהמפה. מכאן אפשר ללכת לשכנים שלו */
+function cell(c, R) {
+  const i = at.cell,
+    count = (n, one, more) => (n === 1 ? one : `${n} ${more}`),
+    into = B().edges.filter((e) => e[1] === i).length,
+    out = B().edges.filter((e) => e[0] === i).length,
+    rel = c.table
+      ? count(into + out, 'חלק אחד קורא או כותב כאן', 'חלקים קוראים או כותבים כאן')
+      : [into && count(into, 'חלק אחד משתמש בו', 'חלקים משתמשים בו'), out && count(out, 'הוא נעזר בחלק אחד', 'חלקים עוזרים לו')]
+          .filter(Boolean)
+          .join(', ') || 'לא מחובר לשום חלק אחר',
+    inFile = !c.x && !c.table && c.id.split('::').length > 2;
+  app.className = 'map';
+  app.style.setProperty('--hue', color(c));
+  app.innerHTML = `<section class="card"><p class="line"><span>${esc(B().areas[c.a].name)}</span>${chip(c)}</p><h2>${c.table ? 'הטבלה ' : ''}${label(c)}</h2>
+    <p class="soft">${rel}.${inFile ? ` נמצא בקובץ <bdi dir="ltr">${esc(file(c).split('/').at(-1))}</bdi>.` : ''}</p>
+    ${c.x ? `<button class="go" id="act">${isDue(c) ? 'לחזור על זה' : c.v >= 2 ? 'לקרוא שוב' : 'ללמוד את זה'}</button>` : '<button class="go" id="askc">לשאול את Claude על זה</button>'}
+    <button class="alt" id="all">${R ? 'חזרה למסלול' : 'חזרה למפה'}</button></section>`;
+  $('#act')?.addEventListener('click', () => start(c, 'area'));
+  $('#askc')?.addEventListener('click', () => askClaude(c));
+  $('#all').onclick = () => (depth() ? home() : go({ cell: null }));
+  tags([{ at: i, cls: `ring here ${mark(c)}`, html: '' }]);
+  frame();
+  if (!brain) return;
+  const key = `${i}|${innerWidth}`;
+  if (R) brain.lay(R.s, R.r);
+  if (brain.mode.k !== 'cell' || brain.seen !== key) brain.cell(i, !!R);
+  brain.seen = key;
+  names([i, ...new Set([...brain.N[i].up, ...brain.N[i].down])], true, R ? new Map(R.s.map((x, n) => [x, n + 1])) : undefined);
+  brain.onplay = null;
+  brain.onpick = (j) => j >= 0 && j !== i && visit(j);
 }
 function routes() {
   const R = B().routes,
@@ -396,6 +533,7 @@ function routes() {
 
 /* ---- המפה: המוח עצמו. צבע בפס מדליק תחום, ולחיצה על תא פותחת אותו ---- */
 function map() {
+  if (at.cell !== null) return cell(parts[at.cell]);
   const A = B().areas.map((a, i) => {
       const xs = parts.filter((p) => p.a === i && !p.table),
         w = xs.reduce((z, p) => z + p.w, 0);
@@ -403,19 +541,12 @@ function map() {
     }),
     list = A.filter((a) => a.w > 0).sort((a, b) => b.w - a.w),
     n = parts.filter((p) => !p.table && p.v >= 2).length,
-    c = at.cell === null ? null : parts[at.cell],
     a = at.area === null ? null : A[at.area],
     told = a ? a.xs.filter((p) => p.x).sort((x, y) => y.w - x.w) : [],
     next = told.find(isDue) ?? told.find((p) => open4(p) && !skipped(p)) ?? told.find(open4),
-    card = c
-      ? `<section class="card"><p class="line"><span>${esc(A[c.a].name)}</span>${chip(c)}</p><h2>${c.table ? `הטבלה ${name(c)}` : c.x ? name(c) : `<bdi dir="ltr">${name(c)}</bdi>`}</h2>${
-          c.x
-            ? `<button class="go" id="act">${isDue(c) ? 'לחזור על זה' : c.v >= 2 ? 'לקרוא שוב' : 'ללמוד את זה'}</button>`
-            : `<p class="soft">${c.table ? 'מידע ששמור בענן.' : 'עוד אין הסבר לחלק הזה. ההסברים נכתבים כש-Claude עובד על הקוד.'}</p>`
-        }<button class="alt" id="all">לכל המוח</button></section>`
-      : a
-        ? `<section class="card"><p>${esc(a.text)}</p>${next ? `<p class="soft">הבא: ${name(next)}</p><button class="go" id="act">${isDue(next) ? 'לחזור על זה' : a.s ? 'להמשיך כאן' : 'להתחיל כאן'}</button>` : '<p class="soft">אין כאן כרגע הסבר חדש.</p>'}${told.length ? `<button class="alt" id="list">${told.length === 1 ? 'ההסבר שיש כאן' : `כל ${told.length} ההסברים כאן`}</button>` : ''}</section>`
-        : '<p class="hint">לחץ על צבע בפס, או על תא במוח</p>';
+    card = a
+      ? `<section class="card"><p>${esc(a.text)}</p>${next ? `<p class="soft">הבא: ${name(next)}</p><button class="go" id="act">${isDue(next) ? 'לחזור על זה' : a.s ? 'להמשיך כאן' : 'להתחיל כאן'}</button>` : '<p class="soft">אין כאן כרגע הסבר חדש.</p>'}${told.length ? `<button class="alt" id="list">${told.length === 1 ? 'ההסבר שיש כאן' : `כל ${told.length} ההסברים כאן`}</button>` : ''}</section>`
+      : '<p class="hint">לחץ על צבע בפס, או על תא במוח</p>';
   app.className = 'map';
   app.innerHTML = `<header><h1>${a ? esc(a.name) : n ? `הבנת כבר ${n === 1 ? 'חלק אחד' : `${n} חלקים`}` : 'המוח של הפרויקט'}</h1>
     <div class="bar">${list.map((x) => `<button data-a="${x.i}" aria-label="${esc(x.name)}" aria-pressed="${at.area === x.i}"><i><b></b></i></button>`).join('')}</div></header>${card}`;
@@ -424,42 +555,70 @@ function map() {
     e.style.flexGrow = x.w;
     e.style.setProperty('--c', x.color);
     e.querySelector('b').style.width = x.s ? `max(4px,${x.s}%)` : '0';
-    e.classList.toggle('off', (a && x.i !== a.i) || (c && x.i !== c.a));
+    e.classList.toggle('off', a && x.i !== a.i);
     e.onclick = () => {
       go({ s: 'map', cell: null, area: at.area === x.i ? null : x.i });
       app.querySelector(`[data-a="${x.i}"]`)?.focus();
     };
   });
-  app.style.setProperty('--hue', c ? color(c) : (a?.color ?? '#eef1f6'));
-  $('#act')?.addEventListener('click', () => start(c ?? next, 'area'));
-  $('#all')?.addEventListener('click', () => go({ s: 'map', cell: null, area: null }));
+  app.style.setProperty('--hue', a?.color ?? '#eef1f6');
+  $('#act')?.addEventListener('click', () => start(next, 'area'));
   $('#list')?.addEventListener('click', () =>
     open(
       `<h2>${esc(a.name)}</h2><ul>${told.map((p) => `<li><button data-p="${esc(p.id)}"><b>${name(p)}</b>${chip(p)}</button></li>`).join('')}</ul>`,
     ),
   );
-  tags(
-    c
-      ? [
-          { at: at.cell, cls: `ring here ${mark(c)}`, html: '' },
-          { at: at.cell, cls: 'cur', side: true, html: `<b>${name(c)}</b>` },
-        ]
-      : [],
-  );
   frame();
   if (!brain) return;
-  const key = `${at.cell}|${at.area}|${innerWidth}`;
+  const key = `${at.area}|${innerWidth}`;
   /* רענון ברקע לא מזיז את המצלמה */
-  if (brain.mode.k === 'leg' || brain.seen !== key || !brain.on) at.cell !== null ? brain.cell(at.cell) : brain.home(at.area);
+  if (brain.mode.k !== 'home' || brain.seen !== key || !brain.on) brain.home(at.area);
   brain.seen = key;
-  brain.onswipe = null;
-  brain.onpick = (i) => {
+  /* מרחוק רואים שמות של תחומים. כשמתקרבים הם מתחלפים בשמות של תאים */
+  tags(
+    a
+      ? []
+      : list.map((x) => ({
+          at: brain.mid(parts.flatMap((p, i) => (p.a === x.i ? [i] : []))).multiplyScalar(1.25),
+          cls: 'area',
+          tint: x.color,
+          area: x.i,
+          html: `<i></i>${esc(x.name)}`,
+        })),
+  );
+  names(
+    told.slice(0, 8).map((p) => parts.indexOf(p)),
+    true,
+  );
+  brain.onplay = null;
+  brain.onpick = (i, x, y) => {
+    const t = brain.labels.find((l) => l.box && x > l.box[0] - 8 && x < l.box[2] + 8 && y > l.box[1] - 8 && y < l.box[3] + 8);
+    if (t) return go({ s: 'map', area: t.area });
     if (i < 0) return;
-    /* מהמוח כולו קודם תחום, ואז תא. תא עם הסבר נפתח ישר */
-    at.area === null && at.cell === null && !parts[i].x
-      ? go({ s: 'map', area: parts[i].a, cell: null })
-      : go({ s: 'map', cell: i, area: null });
+    /* מרחוק קודם תחום, ואז תא. תא עם הסבר, או כשכבר התקרבת, נפתח ישר */
+    !a && !parts[i].x && brain.far() ? go({ s: 'map', area: parts[i].a }) : visit(i);
   };
+}
+
+/* ---- לשאול את Claude: פותח את Claude עם השאלה וההקשר כבר כתובים. שום דבר לא נשלח עד שלוחצים שם "שלח" ---- */
+function askClaude(p, q) {
+  const x = p.x,
+    called = (y) => y.x?.t ?? y.h ?? (last(y) === 'file' ? file(y) : last(y)),
+    text = askText({
+      project: B().project,
+      repo: B().code?.repo,
+      title: called(p),
+      table: p.table,
+      file: p.table ? '' : file(p),
+      fn: p.id.split('::').length > 2 && !p.table ? last(p) : '',
+      x: x?.idea,
+      lines: x?.lines?.map(([c]) => c),
+      near: B()
+        .edges.flatMap(([a, b]) => (parts[a] === p ? [parts[b]] : parts[b] === p ? [parts[a]] : []))
+        .map(called),
+      q: q && { text: q.q ?? 'מצא את הבאג', right: q.o?.[q.a], because: q.because ?? `השורה המקורית היא ${q.was}` },
+    });
+  window.open(`https://claude.ai/new?q=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 
 /* ---- לימוד: הסבר, ואז שאלה אחת ---- */
@@ -492,6 +651,7 @@ function lesson() {
     <details><summary>${x.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</summary><p>${esc(x.why)}</p></details>
     <details><summary>מה היה אפשר אחרת</summary><p>${esc(x.alt)}</p></details>
     ${x.lines?.length ? `<details><summary>השורות החשובות בקוד</summary>${x.lines.map(([c, t]) => `<pre dir="ltr">${esc(c)}</pre><p>${esc(t)}</p>`).join('')}</details>` : ''}
+    <button class="askc" id="askc">לשאול את Claude על זה</button>
     <footer>${
       at.peek
         ? '<button class="go" id="ret">חזרה לשאלה</button>'
@@ -503,6 +663,7 @@ function lesson() {
     }</footer>`;
   scrollTo(0, 0);
   wire();
+  $('#askc').onclick = () => askClaude(p);
   /* כמה שניות על המסך הן קריאה. כניסה ויציאה מיד לא נספרות */
   if (!p.v) reading = setTimeout(() => keepRead(p), 8000);
   $('#ret')?.addEventListener('click', () => history.back());
@@ -593,12 +754,13 @@ function finish(p, ok, q, r) {
             : 'השאלה תחזור מחר.'
     }</p><p id="saved"></p>
     ${again ? '<button class="go" id="retry">לקרוא שוב ולנסות</button>' : next ? '<button class="go" id="more">עוד אחד</button>' : ''}
-    <div class="two">${again ? (next ? '<button id="more">להמשיך הלאה</button>' : '') : '<button id="see">לקרוא את ההסבר</button>'}<button id="end">מספיק להיום</button></div>`;
+    <div class="two">${again ? (next ? '<button id="more">להמשיך הלאה</button>' : '') : '<button id="see">לקרוא את ההסבר</button>'}<button id="end">מספיק להיום</button></div><button class="askc" id="askc">עוד לא ברור? לשאול את Claude</button>`;
   saved();
   $('#retry')?.addEventListener('click', () => go({ s: 'lesson', peek: false }));
   $('#see')?.addEventListener('click', () => go({ s: 'lesson', peek: true }));
   $('#more')?.addEventListener('click', () => onward(next));
   $('#end').onclick = home;
+  $('#askc').onclick = () => askClaude(p, q);
 }
 
 addEventListener('synced', synced);

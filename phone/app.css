@@ -459,7 +459,8 @@ input {
 .flat #gl {
   display: none;
 }
-#tags {
+#tags,
+#names {
   position: fixed;
   z-index: 1;
   inset: 0;
@@ -618,4 +619,89 @@ body:not(.flat) .name {
 .in .mark.new,
 .in .mark.none {
   color: var(--soft);
+}
+
+/* שמות שמופיעים כשמתקרבים */
+.nm {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: 150px;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  color: color-mix(in srgb, var(--c) 35%, var(--ink));
+  text-shadow:
+    0 0 8px var(--bg),
+    0 0 3px var(--bg),
+    0 0 2px var(--bg);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.nm.vis {
+  opacity: 1;
+}
+.nm.quiet span {
+  visibility: hidden;
+}
+.nm.raw {
+  font:
+    12px/1.3 'JetBrains Mono',
+    monospace;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.nm i {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--c);
+  border-radius: 50%;
+  background: #0b0e16;
+  color: var(--ink);
+  font-style: normal;
+  font-size: 14px;
+  font-weight: 600;
+  text-shadow: none;
+}
+.nm.done i,
+.nm.due i {
+  background: color-mix(in srgb, var(--c) 55%, #0b0e16);
+}
+.nm.miss i {
+  border-color: #ffa24a;
+}
+.tag.area {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tag.area i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.card.small .line {
+  align-items: center;
+}
+.card.small .line button {
+  min-height: 44px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.askc {
+  min-height: 48px;
+  color: var(--soft);
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }

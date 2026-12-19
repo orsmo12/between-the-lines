@@ -17,7 +17,9 @@ body {
   height: 100%;
   margin: 0;
 }
+/* flow-root: בלי זה הרווח שמעל הטקסט דוחף את כל הדף, ונשאר פס ריק בתחתית */
 body {
+  display: flow-root;
   background: var(--bg);
   color: var(--ink);
   font:
@@ -155,6 +157,9 @@ h2 {
 .route header,
 .map header {
   pointer-events: none;
+}
+body:not([data-base]) .card {
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
 }
 header button {
   pointer-events: auto;
@@ -379,18 +384,19 @@ input {
 .in ul {
   list-style: none;
   padding: 0;
-  display: grid;
-  gap: 8px;
 }
 .in li button {
   width: 100%;
-  min-height: 64px;
-  padding: 10px 16px;
-  border-radius: 16px;
-  background: #ffffff0d;
+  min-height: 58px;
+  padding: 11px 0;
+  border-bottom: 1px solid #2a3142;
 }
-.in li button[aria-current] {
-  outline: 2px solid var(--ink);
+.in li button[aria-current] b::after {
+  content: 'פתוח עכשיו';
+  margin-inline-start: 10px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #8fe6a6;
 }
 .in b,
 .in small {
@@ -469,6 +475,11 @@ input {
 .tag.nxt {
   color: var(--soft);
 }
+.tag.pass small {
+  margin-inline-end: 6px;
+  font-size: 13px;
+  color: var(--soft);
+}
 .tag.pass {
   padding: 4px 13px;
   border-radius: 16px;
@@ -544,15 +555,40 @@ body:not(.flat) .name {
 .two button:disabled {
   opacity: 0.35;
 }
+/* השורה העליונה בכל מסך שאינו ראשי. תמיד קריאה, גם כשקו בהיר עובר מתחתיה */
 .top {
-  display: flex;
-  justify-content: space-between;
+  position: fixed;
+  z-index: 3;
+  top: calc(env(safe-area-inset-top) + 4px);
+  inset-inline: max(20px, calc(50% - 280px));
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  pointer-events: none;
+}
+.top::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -12px calc(-1 * max(20px, 50vw - 280px)) -26px;
+  background: linear-gradient(#07090fe6 45%, transparent);
+}
+/* כשיש כותרת מתחת, החושך מאחורי שתיהן ולא מעל הכותרת */
+.top:has(+ header)::before {
+  display: none;
+}
+.top + header {
+  background: linear-gradient(#07090fe6 60%, transparent);
 }
 .top button {
+  justify-self: start;
+  min-width: 48px;
   min-height: 44px;
-  color: var(--soft);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  pointer-events: auto;
+}
+.top #home {
+  grid-column: 3;
+  justify-self: end;
 }
 #help {
   margin-top: auto;
@@ -982,6 +1018,7 @@ mark {
   opacity: 0.55;
   transition: opacity 0.2s;
 }
+.card .stops,
 .tile[aria-pressed='true'] .stops {
   opacity: 1;
 }
@@ -1121,24 +1158,7 @@ mark {
 }
 .learn .top {
   position: absolute;
-  top: calc(var(--stage) * -1 + env(safe-area-inset-top) + 8px);
-  inset-inline: max(20px, calc(50% - 280px));
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  pointer-events: none;
-}
-.learn .top button {
-  justify-self: start;
-  min-width: 48px;
-  pointer-events: auto;
-  color: var(--ink);
-  text-decoration: none;
-  text-shadow: 0 0 8px var(--bg);
-}
-.learn .top #home {
-  grid-column: 3;
-  justify-self: end;
+  top: calc(var(--stage) * -1 + env(safe-area-inset-top) + 4px);
 }
 .learn .stops {
   opacity: 1;
@@ -1147,6 +1167,7 @@ mark {
   width: 8px;
   height: 8px;
 }
+.card .stops .on,
 .learn .stops .on {
   width: 13px;
   height: 13px;
@@ -1176,6 +1197,16 @@ mark {
   direction: ltr;
   pointer-events: none;
   transition: opacity 0.25s;
+}
+/* כשהטקסט עולה על המוח, השמות לא נשארים מתחתיו */
+#names,
+#tags {
+  transition: opacity 0.15s;
+}
+[data-scrolled][data-at] #names,
+[data-scrolled][data-at] #tags,
+[data-scrolled] #refocus {
+  opacity: 0;
 }
 [data-play] .scene {
   opacity: 0;
@@ -1219,6 +1250,15 @@ mark {
   transition:
     background 0.3s,
     color 0.3s;
+}
+/* ארבעה משתתפים ומעלה על מסך צר */
+.many b,
+.many .fly {
+  padding: 4px 7px;
+  font-size: 15px;
+}
+.many span {
+  font-size: 14px;
 }
 .who .good {
   background: #16331f;
@@ -1276,29 +1316,21 @@ mark {
   background: var(--hue);
   color: var(--bg);
 }
-.dots {
-  display: flex;
-  gap: 6px;
+.count {
+  font-size: 15px;
+  color: var(--soft);
 }
-.dots i {
-  width: 7px;
-  height: 5px;
-  border-radius: 3px;
-  background: #3a4254;
-  transition: width 0.2s;
-}
-.dots .was,
-.dots .on {
-  background: var(--hue);
-}
-.dots .on {
-  width: 20px;
-}
-.learn .go {
+.learn .go,
+.route .go {
   background: var(--hue);
 }
 @media (prefers-reduced-motion: reduce) {
   .who {
     transition: none;
   }
+}
+h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
 }

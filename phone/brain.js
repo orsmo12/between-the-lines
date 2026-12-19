@@ -218,7 +218,9 @@ export class Brain {
     this.mode = { k: 'home', area };
     const ids = area === null ? null : this.N.filter((x) => x.a === area).map((x) => x.i),
       c = ids?.length ? this.mid(ids) : V(0, 0.04, 0),
-      r = ids?.length ? Math.max(0.45, ...ids.map((i) => this.pos[i].distanceTo(c))) : 1.1;
+      /* תא בודד רחוק לא מקטין את כל התחום */
+      far = (ids ?? []).map((i) => this.pos[i].distanceTo(c)).sort((x, y) => x - y),
+      r = ids?.length ? Math.max(0.4, far[Math.floor(far.length * 0.9)]) : 1.1;
     this.aim(c, r, ids?.length ? c.clone().normalize() : V(0.86, 0.2, 0.5));
     this.spin = !this.calm.matches && area === null ? 0.05 : 0;
     this.light();

@@ -20,6 +20,7 @@ export function stage(box, calm) {
     waits.forEach(clearTimeout);
     waits = [];
     box.querySelectorAll('.fly, .gone').forEach((e) => e.remove());
+    box.classList.toggle('many', show.length > 3);
     const now = new Map(),
       moving = go.length > 0 && !calm() && was.size > 0;
     show.forEach(([name, v, tone], i) => {

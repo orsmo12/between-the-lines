@@ -176,9 +176,14 @@ export class Brain {
     });
     this.scene.remove(this.world);
     this.drop();
+    /* מוח אחר: שום דבר מהציור הקודם לא תקף, ולכן המסך מצייר הכול מחדש */
+    this.mode = { k: 'home', area: null };
+    this.seen = null;
+    this.laid = null;
     this.U.st.value?.dispose();
     const n = parts.length,
       tint = areas.map((a) => new THREE.Color(a.color));
+    this.rgb = (i) => tint[this.N[i].a];
     let seed = 7;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
     this.N = parts.map((p, i) => ({ i, b: 0, t: p.table, w: p.w, a: p.a, v: p.v, up: [], down: [] }));
@@ -213,7 +218,7 @@ export class Brain {
     this.mode = { k: 'home', area };
     const ids = area === null ? null : this.N.filter((x) => x.a === area).map((x) => x.i),
       c = ids?.length ? this.mid(ids) : V(0, 0.04, 0),
-      r = ids?.length ? Math.max(0.45, ...ids.map((i) => this.pos[i].distanceTo(c))) : 1.2;
+      r = ids?.length ? Math.max(0.45, ...ids.map((i) => this.pos[i].distanceTo(c))) : 1.1;
     this.aim(c, r, ids?.length ? c.clone().normalize() : V(0.86, 0.2, 0.5));
     this.spin = !this.calm.matches && area === null ? 0.05 : 0;
     this.light();
@@ -252,6 +257,13 @@ export class Brain {
     this.spread(s);
     this.light();
   }
+  /** מדליק תאים בלי להזיז את המצלמה: תוך כדי הקלדה בחיפוש, או חזרות במסך הלימוד */
+  lit(s) {
+    this.drop();
+    this.mode = { k: this.mode.k === 'many' ? 'many' : 'hits', on: new Set(s) };
+    if (this.mode.k === 'many') this.mode.up = true;
+    this.light();
+  }
   spread(s) {
     /* מסתכלים מהצד שבו התחנות הכי רחוקות זו מזו על המסך, כדי שהשמות לא יעלו זה על זה */
     const c = this.mid(s),
@@ -280,21 +292,24 @@ export class Brain {
   }
   /** שיטוט: כל המסלול נשאר דולק, והמצלמה נשארת איפה שהמשתמש שם אותה */
   /** כמה מסלולים יחד: אלה שכבר ראית */
-  many(routes, power) {
+  many(routes, power, fresh) {
     this.drop();
     this.path = new THREE.Group();
     this.laid = null;
     const on = new Set();
     for (const r of routes) {
-      const via = wire(this.path, this.U, this.N, this.pos, r.s, r.r?.length ? r.r : null);
+      const via = wire(this.path, this.U, this.N, this.pos, r.s, r.r?.length ? r.r : null, this.rgb);
       [...r.s, ...via].forEach((i) => on.add(i));
     }
     this.path.children.forEach((t) => (t.material.uniforms.on.value = power));
     this.scene.add(this.path);
+    const stay = this.mode.k === 'many' && !fresh;
     this.mode = { k: 'many', on };
-    this.aim(V(0, 0.04, 0), 1.2, V(0.86, 0.2, 0.5));
-    this.side = null;
-    this.spin = this.calm.matches ? 0 : 0.05;
+    /* מעבר בין מסלולים מחליף רק את האור. המצלמה ממשיכה להסתובב מאיפה שהיא */
+    if (!stay) {
+      this.aim(V(0, 0.04, 0), 1.1, V(0.86, 0.2, 0.5));
+      this.spin = this.calm.matches ? 0 : 0.05;
+    }
     this.light();
   }
   roam(s) {
@@ -307,7 +322,7 @@ export class Brain {
     if (this.laid === key && this.path) return;
     this.drop();
     this.path = new THREE.Group();
-    this.via = wire(this.path, this.U, this.N, this.pos, s, real?.length ? real : null);
+    this.via = wire(this.path, this.U, this.N, this.pos, s, real?.length ? real : null, this.rgb);
     this.laid = key;
     this.scene.add(this.path);
   }
@@ -381,12 +396,12 @@ export class Brain {
   }
   light() {
     if (!this.N) return;
-    const { k, area, i: me, on, cur } = this.mode,
+    const { k, area, i: me, on, cur, up } = this.mode,
       near = k === 'cell' ? new Set([...this.N[me].up, ...this.N[me].down]) : null;
     this.N.forEach((x, i) => {
       const own = on ? on.has(i) : k === 'cell' ? i === me : area === null || x.a === area,
         lit = x.t ? 0.5 : x.v / 4;
-      this.goal[i * 4] = (k === 'hits' || (k === 'home' && area !== null)) && own ? Math.max(0.75, lit) : lit;
+      this.goal[i * 4] = (k === 'hits' || up || (k === 'home' && area !== null)) && own ? Math.max(0.75, lit) : lit;
       this.goal[i * 4 + 1] = own ? 1 : k === 'home' ? 0 : near?.has(i) ? 0.8 : near ? 0.04 : 0.07;
       this.goal[i * 4 + 3] = i === (k === 'leg' ? cur : me) ? 1 : near?.has(i) ? 0.4 : 0;
     });

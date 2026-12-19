@@ -1141,7 +1141,7 @@ function trace() {
   const k = at.tour;
   if (path3) scene.remove(path3);
   path3 = new THREE.Group();
-  via = wire(path3, U, N, pos, T[k].s, T[k].r);
+  via = wire(path3, U, N, pos, T[k].s, T[k].r, (i) => A[N[i].a].rgb);
   scene.add(path3);
 }
 /* התחנה הנוכחית, הבאה, והדרך ביניהן */

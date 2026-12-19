@@ -2,7 +2,7 @@ import { Brain } from './brain.js';
 import { Sync } from './sync.js';
 import { tomorrow, turn } from '../core/level';
 import { askText } from '../look/ask.js';
-import { FIELD, index, search } from '../look/search.js';
+import { complete, FIELD, index, search } from '../look/search.js';
 
 const $ = (s) => document.querySelector(s),
   esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`),
@@ -46,8 +46,11 @@ let parts = [],
     id: null,
     pool: 'route',
     play: null,
+    /* due = הקלף של החזרות נבחר במסך המסלולים */
+    due: false,
     q: '',
-    only: '',
+    scope: '',
+    fresh: false,
     hits: null,
     head: '',
     from: '',
@@ -70,7 +73,7 @@ const B = () => sync.brain,
 let skips = {};
 const mineKey = (k) => `btl.${k}:${sync.where.project}`;
 function prefs() {
-  at.route = +(store.get(mineKey('route')) ?? 0) || 0;
+  at.route = +(store.get(mineKey('route')) ?? -1);
   try {
     skips = JSON.parse(store.get(mineKey('skip')) ?? '{}');
   } catch {
@@ -177,8 +180,9 @@ function synced() {
   if (at.s === 'find') found();
   else if (main() && sheet.hidden) render(true);
 }
-const shown = () => at.s === 'route' || at.s === 'map',
-  main = () => shown() || at.s === 'find';
+const main = () => at.s === 'route' || at.s === 'map',
+  /* החיפוש במפה קורה מעל המוח. החיפוש בלימוד הוא רשימה לקריאה */
+  shown = () => main() || (at.s === 'find' && at.scope === 'map');
 function dot() {
   const s = sync.status(),
     b = $('#sync');
@@ -186,12 +190,14 @@ function dot() {
   b.className = s.k;
   b.textContent = s.s;
   const w = $('#which');
-  w.hidden = b.hidden;
-  if (!w.hidden) w.firstElementChild.textContent = B().title ?? B().project;
+  w.hidden = !sync.ready || !main();
+  w.className = s.k;
+  if (!w.hidden) w.querySelector('b').textContent = B().title ?? B().project;
 }
 /** כל הפרויקטים, וכמה כבר הבנת בכל אחד */
 function projects() {
   const P = sync.projects();
+  const st = sync.status();
   open(
     `<h2>פרויקטים</h2><ul class="projects">${P.map(({ name, title, parts: ps, here }) => {
       const told = ps.filter((p) => p.x),
@@ -210,7 +216,7 @@ function projects() {
         }</button></li>`;
     }).join(
       '',
-    )}</ul><p class="soft" id="perr" role="status">${P.length > 1 ? '' : 'פרויקט נוסף יופיע כאן אחרי שייכתבו עליו הסברים.'}</p>`,
+    )}</ul><p class="soft" id="perr" role="status">${P.length > 1 ? '' : 'פרויקט נוסף יופיע כאן אחרי שייכתבו עליו הסברים.'}</p><button class="sync ${st.k}" data-sync><i></i>${esc(st.s)}${sync.fresh.at ? `. נבדק ${clock(sync.fresh.at)}` : ''}</button>`,
   );
 }
 async function swap(b) {
@@ -230,14 +236,15 @@ async function swap(b) {
     prefs();
     load();
     root({
-      s: at.base === 'map' ? 'map' : 'route',
+      s: at.s === 'map' ? 'map' : 'route',
+      due: false,
       open: false,
       stop: null,
       area: null,
       cell: null,
       play: null,
       q: '',
-      only: '',
+      from: '',
       hits: null,
     });
     void refresh();
@@ -264,7 +271,6 @@ const snap = () => ({ ...at }),
 /** מסך ראשי מחליף את הקודם. הסבר ושאלה נוספים מעליו */
 function go(next) {
   Object.assign(at, next);
-  if (main()) at.base = at.s;
   if (main()) history.replaceState({ at: snap(), d: 0 }, '');
   else history.pushState({ at: snap(), d: depth() + 1 }, '');
   render();
@@ -347,6 +353,7 @@ sheet.onclick = async (e) => {
   if (b.dataset.p) shut(() => start(byId(b.dataset.p), 'area'));
   if (b.dataset.c) shut(() => visit(parts.indexOf(byId(b.dataset.c))));
   if (b.dataset.proj) void swap(b);
+  if ('sync' in b.dataset) syncSheet();
 };
 addEventListener('keydown', (e) => e.key === 'Escape' && !sheet.hidden && shut());
 
@@ -357,6 +364,7 @@ function render(keep) {
   $('#nav').hidden = !m;
   document.querySelectorAll('#nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.go === at.s));
   $('#gl').hidden = $('#tags').hidden = $('#names').hidden = !shown();
+  document.body.dataset.at = at.s;
   dot();
   ({ route, map, find, lesson, test, decision })[at.s](keep);
   if (!shown()) brain?.stop();
@@ -364,13 +372,13 @@ function render(keep) {
 }
 $('#nav').onclick = (e) => {
   const s = e.target.closest('button')?.dataset.go;
-  if (s) root({ s, open: false, area: null, cell: null, stop: null, play: null, hits: null });
+  if (s) root({ s, open: false, due: false, from: '', area: null, cell: null, stop: null, play: null, hits: null });
 };
 /** כמה מהמסך תפוס למעלה ולמטה. המוח מתמקם במה שנשאר */
 function frame() {
   if (!brain) return;
   const head = app.querySelector('header')?.getBoundingClientRect(),
-    card = app.querySelector('.card, .deck')?.getBoundingClientRect();
+    card = document.querySelector('.card, .deck, .seek #hits')?.getBoundingClientRect();
   brain.free = { top: head?.bottom ?? 50, bottom: innerHeight - (card?.top ?? innerHeight - 80) };
 }
 /** שמות על המוח עצמו, צמודים לתאים */
@@ -470,7 +478,6 @@ function route() {
   const s = stops(),
     k = Math.min(at.stop ?? current(), s.length - 1),
     p = s[k],
-    n = dues().length,
     left = s.filter((x) => x.v < 2).length,
     act = isDue(p)
       ? p.x.r.code
@@ -483,8 +490,7 @@ function route() {
             ? 'לנסות שוב'
             : 'ללמוד את זה'
           : '';
-  app.innerHTML = `<header><button class="pick" id="pick" aria-haspopup="dialog"><h1>${esc(R.q)}</h1><span aria-hidden="true"></span></button>
-      ${n ? `<button class="due" id="due">${n === 1 ? 'חזרה אחת מחכה' : `${n} חזרות מחכות`} להיום</button>` : ''}</header>
+  app.innerHTML = `<header><button class="pick" id="pick" aria-haspopup="dialog"><h1>${esc(R.q)}</h1><span aria-hidden="true"></span></button></header>
     <section class="card" aria-live="polite">
       <div class="steps" aria-hidden="true">${s.map((x, i) => `<i class="${mark(x)}${i === k ? ' on' : ''}"></i>`).join('')}</div>
       <p class="line"><span>תחנה ${k + 1} מתוך ${s.length}</span>${chip(p)}</p>
@@ -496,7 +502,6 @@ function route() {
   app.style.setProperty('--hue', color(p));
   const step = (d) => s[k + d] && go({ s: 'route', stop: k + d, play: null });
   $('#act')?.addEventListener('click', () => start(p, 'route'));
-  $('#due')?.addEventListener('click', () => start(dues()[0], 'due'));
   $('#prev').onclick = () => step(-1);
   $('#next').onclick = () => step(1);
   $('#pick').onclick = routes;
@@ -525,54 +530,119 @@ function route() {
 /** נפתח מעל רשימת המסלולים: "חזרה" מחזירה אליה, ושאלה שנסגרת מחזירה למסלול עצמו (ולכן d נשאר 0) */
 function openRoute(i, stop = null) {
   store.set(mineKey('route'), i);
-  Object.assign(at, { s: 'route', route: i, open: true, stop, cell: null, play: null });
+  Object.assign(at, { s: 'route', route: i, open: true, due: false, hits: null, stop, cell: null, play: null });
   history.pushState({ at: snap(), d: 0 }, '');
   render();
   app.focus({ preventScroll: true });
 }
-/** המסך הראשי של "ללמוד": כל המסלולים. מה שכבר ראית או למדת מצויר במוח ומודגש ברשימה */
+const GLASS =
+    '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.6"/><path d="M13.2 13.2 17 17"/></svg>',
+  ON =
+    '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 3.5 6 9l5.5 5.5"/></svg>',
+  calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  center = (e, behavior) => e?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: calm() ? 'instant' : behavior });
+/** מדיניות האבטחה חוסמת style בתוך HTML, ולכן הצבעים נקבעים מכאן */
+const paint = (box) => box.querySelectorAll('[data-c]').forEach((e) => e.style.setProperty('--c', e.dataset.c));
+/** שורה שמחליקים הצידה. rest מקבל את מה שנעצר הכי קרוב לאמצע */
+function rail(box, rest) {
+  let wait = 0;
+  box.onscroll = () => {
+    clearTimeout(wait);
+    wait = setTimeout(() => {
+      if (!box.isConnected) return;
+      const off = (c) => {
+        const b = c.getBoundingClientRect();
+        return Math.abs(b.left + b.width / 2 - innerWidth / 2);
+      };
+      rest([...box.children].reduce((a, c) => (off(c) < off(a) ? c : a)));
+    }, 90);
+  };
+}
+/** המסך הראשי של "ללמוד": שורה של מסלולים, כל אחד כקו תחנות. זה שבאמצע דולק במוח */
 function hub() {
-  const n = dues().length,
+  const due = dues(),
     all = B().routes.map((r, i) => {
       const s = r.s.map((j) => parts[j]),
         got = s.filter((p) => p.v >= 2).length;
       return { ...r, i, st: s, got, k: got === s.length ? 'done' : s.some((p) => p.v || p.miss) ? 'mid' : 'new' };
     }),
-    seen = all.filter((r) => r.k !== 'new'),
-    last = +(store.get(mineKey('route')) ?? -1),
-    /* קודם מה שבאמצע, והאחרון שפתחת ראשון */
-    order = [...all].sort((a, b) => 'mid done new'.indexOf(a.k) - 'mid done new'.indexOf(b.k) || (b.i === last) - (a.i === last)),
+    /* קודם מה שבאמצע, אחר כך מה שעוד לא התחלת, ובסוף מה שכבר למדת */
+    order = [...all].sort((a, b) => 'mid new done'.indexOf(a.k) - 'mid new done'.indexOf(b.k)),
     say = (r) =>
-      r.k === 'done'
-        ? 'למדת את כל המסלול'
-        : r.k === 'mid'
-          ? `${r.got ? `הבנת ${r.got} מתוך ${r.st.length}` : 'קראת, עוד לא ענית'}. הבא: ${name(r.st[current(r.st)])}`
-          : `${r.st.length} תחנות`;
+      r.k === 'done' ? 'למדת את כל המסלול' : r.k === 'mid' ? `הבנת ${r.got} מתוך ${r.st.length} תחנות` : 'עוד לא התחלת';
+  if (!due.length) at.due = false;
+  if (!all[at.route]) at.route = order[0]?.i ?? 0;
+  app.className = 'route';
   app.style.setProperty('--hue', '#eef1f6');
-  app.innerHTML = `${n ? `<header><button class="due" id="due">${n === 1 ? 'חזרה אחת מחכה' : `${n} חזרות מחכות`} להיום</button></header>` : ''}
-    <section class="deck hub"><h1 class="sr">המסלולים</h1>${
+  app.innerHTML = `<header><h1 class="sr">ללמוד</h1><button class="ask" id="ask">מה תרצה להבין?${GLASS}</button></header>
+    <section class="deck">${
       all.length
-        ? `<ul>${order.map((r) => `<li><button data-route="${r.i}" class="${r.k}"><b>${esc(r.q)}</b><small>${say(r)}</small><span class="steps" aria-hidden="true">${r.st.map((p) => `<i class="${mark(p)}" data-c="${color(p)}"></i>`).join('')}</span></button></li>`).join('')}</ul>`
-        : '<p>עוד אין מסלולים בפרויקט הזה. אפשר ללמוד מהמפה.</p>'
+        ? `<div class="rail">${
+            due.length
+              ? `<button class="tile" data-due><span class="stops" aria-hidden="true">${due
+                  .slice(0, 4)
+                  .map((p) => `<i class="done" data-c="${color(p)}"></i>`)
+                  .join('')}</span><b>${due.length === 1 ? 'אחד לחזור עליו' : `${due.length} לחזור עליהם`} היום</b></button>`
+              : ''
+          }${order
+            .map(
+              (r) =>
+                `<button class="tile long ${r.k}" data-route="${r.i}"><span class="stops" aria-hidden="true">${r.st.map((p) => `<i class="${mark(p)}" data-c="${color(p)}"></i>`).join('')}</span><b>${whole(esc(r.q))}</b><span class="sr">${say(r)}</span></button>`,
+            )
+            .join('')}</div><button class="next" id="act"></button>`
+        : '<p class="none">עוד אין מסלולים בפרויקט הזה. אפשר לחפש למעלה, או ללמוד מהמפה.</p>'
     }</section>`;
-  app.querySelectorAll('[data-c]').forEach((e) => e.style.setProperty('--hue', e.dataset.c));
-  app.querySelectorAll('[data-route]').forEach((b) => (b.onclick = () => openRoute(+b.dataset.route)));
-  $('#due')?.addEventListener('click', () => start(dues()[0], 'due'));
+  paint(app);
+  $('#ask').onclick = () => look4('learn');
+  const tiles = [...app.querySelectorAll('.tile')],
+    mine = (t) => ('due' in t.dataset ? at.due : !at.due && +t.dataset.route === at.route);
   tags([]);
-  frame();
-  if (!brain) return;
-  const lit = seen.length ? seen : all,
-    key = `${lit.map((r) => r.i)}|${innerWidth}`;
-  if (!all.length) brain.home();
-  else if (brain.mode.k !== 'many' || brain.seen !== key || !brain.on) brain.many(lit, seen.length ? 0.85 : 0.3);
-  brain.seen = key;
-  names([...new Set(seen.flatMap((r) => r.s.filter((i) => parts[i].v >= 2)))], true);
-  brain.onplay = null;
-  brain.onpick = (i) => {
-    if (i < 0) return;
-    const r = lit.find((x) => x.s.includes(i));
-    r ? openRoute(r.i, r.s.indexOf(i)) : visit(i);
+  names([], false);
+  /** מה שנבחר: נדלק במוח, והכפתור למטה ממשיך בדיוק ממנו */
+  const pick = () => {
+    const r = all[at.route],
+      p = at.due ? due[0] : r.st[current(r.st)];
+    history.replaceState({ ...history.state, at: snap() }, '');
+    tiles.forEach((t) => t.setAttribute('aria-pressed', mine(t)));
+    const b = $('#act');
+    b.style.setProperty('--c', color(p));
+    b.innerHTML = `<span><small>${at.due ? 'לחזור על' : r.k === 'done' ? 'לקרוא שוב' : r.k === 'mid' ? 'להמשיך עם' : 'להתחיל עם'}</small><b>${whole(name(p))}</b></span><i>${ON}</i>`;
+    b.hidden = !p.x;
+    b.onclick = () => start(p, at.due ? 'due' : 'route');
+    if (!brain) return;
+    const fresh = brain.mode.k !== 'many' || brain.wide !== innerWidth || !brain.on;
+    brain.wide = innerWidth;
+    if (at.due) {
+      if (fresh) brain.many([], 0, true);
+      brain.lit(due.map((x) => parts.indexOf(x)));
+    } else if (fresh || brain.seen !== r.i) brain.many([r], 0.95, fresh);
+    brain.seen = at.due ? null : r.i;
   };
+  frame();
+  if (brain) {
+    brain.onplay = null;
+    brain.onpick = (i) => {
+      const k = at.due ? -1 : all[at.route].s.indexOf(i);
+      if (k >= 0) openRoute(at.route, k);
+      else if (i >= 0) visit(i);
+    };
+  }
+  if (!all.length) return brain?.home();
+  tiles.forEach(
+    (t) =>
+      (t.onclick = () => {
+        if (!mine(t)) return center(t, 'smooth');
+        at.due ? start(due[0], 'due') : openRoute(at.route);
+      }),
+  );
+  rail(app.querySelector('.rail'), (t) => {
+    if (mine(t)) return;
+    if ('due' in t.dataset) at.due = true;
+    else Object.assign(at, { due: false, route: +t.dataset.route });
+    pick();
+  });
+  center(tiles.find(mine), 'instant');
+  pick();
 }
 /** משחקים במוח: מסובבים, מתקרבים, ונוגעים בכל תא. התחנות ממוספרות, וגם תאים שהדרך עוברת בהם מקבלים שם */
 function play(R) {
@@ -617,10 +687,10 @@ function cell(c, R) {
   app.innerHTML = `<section class="card"><p class="line"><span>${esc(B().areas[c.a].name)}</span>${chip(c)}</p><h2>${c.table ? 'הטבלה ' : ''}${label(c)}</h2>
     <p class="soft">${rel}.${inFile ? ` נמצא בקובץ <bdi dir="ltr">${esc(file(c).split('/').at(-1))}</bdi>.` : ''}</p>
     ${c.x ? `<button class="go" id="act">${isDue(c) ? 'לחזור על זה' : c.v >= 2 ? 'לקרוא שוב' : 'ללמוד את זה'}</button>` : '<button class="go" id="askc">לשאול את Claude על זה</button>'}
-    <button class="alt" id="all">${R ? 'חזרה למסלול' : at.hits ? 'חזרה' : at.base === 'find' ? 'חזרה לחיפוש' : at.s === 'route' ? 'חזרה למסלולים' : 'חזרה למפה'}</button></section>`;
+    <button class="alt" id="all">${R ? 'חזרה למסלול' : at.hits ? 'חזרה' : at.from === 'find' ? 'חזרה לחיפוש' : at.s === 'route' ? 'חזרה למסלולים' : 'חזרה למפה'}</button></section>`;
   $('#act')?.addEventListener('click', () => start(c, 'area'));
   $('#askc')?.addEventListener('click', () => askClaude(c));
-  $('#all').onclick = () => (at.hits ? history.back() : depth() ? home() : go({ cell: null }));
+  $('#all').onclick = () => (at.hits || at.from === 'find' ? history.back() : depth() ? home() : go({ cell: null }));
   tags([{ at: i, cls: `ring here ${mark(c)}`, html: '' }]);
   frame();
   if (!brain) return;
@@ -651,75 +721,58 @@ function routes() {
 
 /* ---- המפה: המוח למעלה, ומתחתיו כרטיסים שמחליקים ביניהם. הכרטיס שבאמצע הוא מה שדולק במוח ---- */
 const WEEK = 7 * 864e5;
-/** שאלות שרק המפה עונה עליהן. מבט שאין בו כלום לא מוצג */
+/** מה כדאי לראות במפה. מוצג בחיפוש כל עוד לא הקלדת. מבט שאין בו כלום לא מופיע */
 function looks() {
   const cells = parts.filter((p) => !p.table).sort((a, b) => b.w - a.w),
     n = (xs, one, more) => (xs.length === 1 ? one : more(xs.length)),
     week = cells.filter((p) => p.c && Date.now() - +new Date(p.c) < WEEK),
     wait = cells.filter(isDue),
     wrong = cells.filter((p) => p.miss && p.v < 2),
-    big = cells.filter((p) => p.x && p.v < 2 && !p.no).slice(0, 8);
+    big = cells.filter((p) => p.x && p.v < 2 && !p.no).slice(0, 8),
+    got = cells.filter((p) => p.v >= 2);
   return [
     { k: 'due', xs: wait, t: n(wait, 'חזרה אחת מחכה', (c) => `${c} חזרות מחכות`), head: 'מה מחכה לחזרה' },
     { k: 'miss', xs: wrong, t: n(wrong, 'טעית בחלק אחד', (c) => `טעית ב-${c} חלקים`), head: 'איפה טעית' },
     { k: 'week', xs: week, t: n(week, 'חלק אחד השתנה השבוע', (c) => `${c} חלקים השתנו השבוע`), head: 'מה השתנה השבוע' },
     { k: 'big', xs: big, t: 'הכי חשוב שעוד לא הבנת', head: 'הכי חשוב שעוד לא הבנת' },
-  ]
-    .filter((l) => l.xs.length)
-    .slice(0, 3);
+    { k: 'done', xs: got, t: n(got, 'החלק שכבר הבנת', (c) => `${c} חלקים שכבר הבנת`), head: 'מה שכבר הבנת' },
+  ].filter((l) => l.xs.length);
 }
 function map() {
   if (at.cell !== null) return cell(parts[at.cell]);
   if (at.hits) return inBrain();
   const A = B()
-      .areas.map((a, i) => {
-        const xs = parts.filter((p) => p.a === i && !p.table),
-          told = xs.filter((p) => p.x).sort((x, y) => y.w - x.w);
-        return { ...a, i, told, w: xs.reduce((z, p) => z + p.w, 0), got: told.filter((p) => p.v >= 2).length };
-      })
-      .filter((a) => a.w > 0)
-      .sort((a, b) => b.w - a.w),
-    L = looks(),
-    next = (a) => a.told.find(isDue) ?? a.told.find((p) => open4(p) && !skipped(p)) ?? a.told.find(open4),
-    all = (a) => (a.told.length === 1 ? 'ההסבר שיש כאן' : `כל ${a.told.length} ההסברים`);
+    .areas.map((a, i) => {
+      const xs = parts.filter((p) => p.a === i && !p.table),
+        told = xs.filter((p) => p.x).sort((x, y) => y.w - x.w);
+      return { ...a, i, told, w: xs.reduce((z, p) => z + p.w, 0), got: told.filter((p) => p.v >= 2).length };
+    })
+    .filter((a) => a.w > 0)
+    .sort((a, b) => b.w - a.w);
+  if (!A.some((x) => x.i === at.area)) at.area = null;
   app.className = 'map';
-  app.innerHTML = `<h1 class="sr">המפה של ${esc(B().title ?? B().project)}</h1><div class="deck">
-    <div class="bar"><button class="whole" data-a="" aria-label="כל הפרויקט"><i></i></button>${A.map((x) => `<button data-a="${x.i}" aria-label="${esc(x.name)}"><i><b></b></i></button>`).join('')}</div>
-    <div class="cards">
-      <section data-card="" aria-label="כל הפרויקט"><h2>${L.length ? 'מה כדאי לראות' : 'כל הפרויקט'}</h2>${
-        L.length
-          ? `<div class="looks">${L.map((l) => `<button data-look="${l.k}" class="${l.k}">${l.t}</button>`).join('')}</div>${L.length < 3 ? '<p class="soft">החלק הצידה כדי לעבור בין התחומים.</p>' : ''}`
-          : '<p class="soft">כל צבע הוא תחום אחר בקוד. החלק הצידה כדי לעבור ביניהם.</p>'
-      }</section>
-      ${A.map((a) => {
-        const p = next(a);
-        return `<section data-card="${a.i}" aria-label="${esc(a.name)}"><h2>${esc(a.name)}</h2><p class="say">${esc(a.text)}</p>
-          ${a.told.length ? `<div class="steps" role="img" aria-label="הבנת ${a.got} מתוך ${a.told.length}">${a.told.map((x) => `<i class="${mark(x)}"></i>`).join('')}</div>` : ''}
-          ${p ? `<button class="go" data-act="${esc(p.id)}"><small>${isDue(p) ? 'לחזור על' : a.got ? 'להמשיך עם' : 'להתחיל עם'}</small><span>${name(p)}</span></button>` : ''}
-          ${a.told.length ? `<button class="more" data-list="${a.i}">${all(a)}</button>` : '<p class="soft">עוד אין כאן הסברים.</p>'}</section>`;
-      }).join('')}
-    </div></div>`;
-  const deck = app.querySelector('.cards'),
-    cards = [...deck.children],
-    bars = [...app.querySelectorAll('.bar button')],
-    hue = (i) => (i === null ? '#eef1f6' : B().areas[i].color),
-    num = (v) => (v === '' ? null : +v);
-  cards.forEach((c) => c.style.setProperty('--hue', hue(num(c.dataset.card))));
-  bars.forEach((e, k) => {
-    const x = A[k - 1];
-    if (x) {
-      e.style.flexGrow = x.w;
-      e.style.setProperty('--c', x.color);
-      e.querySelector('b').style.width = x.told.length ? `${(100 * x.got) / x.told.length}%` : '0';
-    }
-    e.onclick = () => to(num(e.dataset.a));
-  });
-  /** מדליק את התחום במוח, בלי לצייר את המסך מחדש: הוא קורה באמצע החלקה */
-  const lit = (area) => {
+  app.style.setProperty('--hue', '#eef1f6');
+  app.innerHTML = `<h1 class="sr">המפה של ${esc(B().title ?? B().project)}</h1><button class="glass" id="ask" aria-label="חיפוש במפה">${GLASS}</button>
+    <section class="deck"><div id="about" aria-live="polite"></div>
+      <div class="areas"><button data-a="">הכול</button>${A.map((x) => `<button data-a="${x.i}" data-c="${x.color}">${esc(x.name)}</button>`).join('')}</div></section>`;
+  paint(app);
+  $('#ask').onclick = () => look4('map');
+  const tabs = [...app.querySelectorAll('.areas button')],
+    num = (e) => (e.dataset.a === '' ? null : +e.dataset.a);
+  /** תחום אחד דולק, או הכול. השורה עצמה לא מצוירת מחדש, כדי שלא תקפוץ */
+  const pick = (area, behavior = 'smooth') => {
     at.area = area;
     history.replaceState({ ...history.state, at: snap() }, '');
-    bars.forEach((e) => e.setAttribute('aria-pressed', num(e.dataset.a) === area));
-    cards.forEach((c) => (c.inert = num(c.dataset.card) !== area));
+    const a = A.find((x) => x.i === area);
+    tabs.forEach((e) => {
+      e.setAttribute('aria-pressed', num(e) === area);
+      if (num(e) === area) center(e, behavior);
+    });
+    $('#about').innerHTML = a
+      ? `<p>${esc(a.text)}</p>${a.told.length ? `<button id="told">${a.got ? `הבנת ${a.got} מתוך ${a.told.length} הסברים` : a.told.length === 1 ? 'הסבר אחד' : `${a.told.length} הסברים`}</button>` : '<p class="soft">עוד אין כאן הסברים.</p>'}`
+      : '';
+    $('#told')?.addEventListener('click', () => list(a.name, a.told));
+    frame();
     if (!brain) return;
     const key = `${area}|${innerWidth}`;
     /* רענון ברקע לא מזיז את המצלמה */
@@ -727,62 +780,31 @@ function map() {
     brain.seen = key;
     /* מרחוק רואים שמות של תחומים. כשמתקרבים הם מתחלפים בשמות של תאים */
     tags(
-      area === null
-        ? A.map((x) => ({
+      a
+        ? []
+        : A.map((x) => ({
             at: brain.mid(parts.flatMap((p, i) => (p.a === x.i ? [i] : []))).multiplyScalar(1.25),
             cls: 'area',
             tint: x.color,
             area: x.i,
             html: `<i></i>${esc(x.name)}`,
-          }))
-        : [],
+          })),
     );
     names(
-      (A.find((x) => x.i === area)?.told ?? []).slice(0, 8).map((p) => parts.indexOf(p)),
+      (a?.told ?? []).slice(0, 8).map((p) => parts.indexOf(p)),
       true,
     );
   };
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches,
-    to = (area, behavior = calm ? 'auto' : 'smooth') =>
-      cards.find((c) => num(c.dataset.card) === area)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior });
-  /** הכרטיס שהכי קרוב לאמצע, אחרי שההחלקה נעצרה */
-  let rest = 0;
-  deck.onscroll = () => {
-    clearTimeout(rest);
-    rest = setTimeout(() => {
-      if (!deck.isConnected) return;
-      const mid = innerWidth / 2,
-        off = (c) => Math.abs(c.getBoundingClientRect().left + c.offsetWidth / 2 - mid),
-        best = cards.reduce((a, c) => (off(c) < off(a) ? c : a)),
-        area = num(best.dataset.card);
-      if (area !== at.area) lit(area);
-    }, 90);
-  };
-  cards.forEach(
-    (c) =>
-      (c.onclick = (e) => {
-        const b = e.target.closest('button')?.dataset;
-        if (!b) return;
-        if (b.act) start(byId(b.act), 'area');
-        if (b.look) look(b.look);
-        if (b.list) {
-          const a = A.find((x) => x.i === +b.list);
-          list(a.name, a.told);
-        }
-      }),
-  );
-  frame();
-  if (at.area !== null && !A.some((x) => x.i === at.area)) at.area = null;
-  to(at.area, 'instant');
-  lit(at.area);
+  tabs.forEach((e) => (e.onclick = () => pick(num(e) === at.area ? null : num(e))));
+  pick(at.area, 'instant');
   if (!brain) return;
   brain.onplay = null;
   brain.onpick = (i, x, y) => {
     const t = brain.labels.find((l) => l.box && x > l.box[0] - 8 && x < l.box[2] + 8 && y > l.box[1] - 8 && y < l.box[3] + 8);
-    if (t) return to(t.area);
+    if (t) return pick(t.area);
     if (i < 0) return;
     /* מרחוק קודם תחום, ואז תא. תא עם הסבר, או כשכבר התקרבת, נפתח ישר */
-    at.area === null && !parts[i].x && brain.far() ? to(parts[i].a) : visit(i);
+    at.area === null && !parts[i].x && brain.far() ? pick(parts[i].a) : visit(i);
   };
 }
 const list = (head, xs) =>
@@ -825,38 +847,58 @@ function book() {
     ...decisions().map((d) => ({ id: `dec:${d.id}`, title: d.t, idea: d.idea, why: d.why, alt: `${d.alt} ${d.price}` })),
   ]));
 }
-const ONLY = { '': 'הכול', new: 'עוד לא הבנתי', miss: 'טעיתי', due: 'לחזרה', done: 'הבנתי' };
-const fits = (id) => {
-  if (!at.only) return true;
-  const p = byId(id),
-    m = p && mark(p);
-  return !!p && (at.only === 'new' ? !!p.x && p.v < 2 : at.only === 'done' ? p.v >= 2 : m === at.only);
-};
-/** בלי מילים ועם סינון: כל החלקים במצב הזה, החשובים קודם */
-function results() {
-  if (at.q.trim())
-    return search(book(), at.q, 60)
-      .filter((r) => fits(r.id))
-      .slice(0, 30);
-  if (!at.only) return [];
-  return parts
-    .filter((p) => p.x && fits(p.id))
-    .sort((a, b) => b.w - a.w)
-    .slice(0, 30)
-    .map((p) => ({ id: p.id, field: 'idea', bits: [[p.x.idea.split(/(?<=[.?!])\s/)[0], false]] }));
+/** כל מה שאפשר להשלים אליו, החשוב קודם */
+let heads = null;
+function titles(scope) {
+  if (heads?.of !== ixOf || heads.scope !== scope)
+    heads = {
+      of: ixOf,
+      scope,
+      all: [
+        ...B().routes.map((r) => r.q),
+        ...parts
+          .filter((p) => p.x)
+          .sort((a, b) => b.w - a.w)
+          .map((p) => p.x.t),
+        ...decisions().map((d) => d.t),
+        ...(scope === 'map' ? [...B().areas.map((a) => a.name), ...parts.flatMap((p) => p.h ?? [])] : []),
+      ],
+    };
+  return heads.all;
 }
+/** נפתח מעל המסך שממנו באת. בלימוד מחפשים מה להבין, ובמפה איפה זה נמצא */
+const look4 = (scope) => over({ s: 'find', scope, q: '', fresh: true, cell: null, hits: null });
+/* המקלדת של הטלפון מכסה את המסך בלי לשנות את הגובה שלו, ולכן הגובה הפנוי נמדד לבד */
+const room = () => document.documentElement.style.setProperty('--vh', `${visualViewport?.height ?? innerHeight}px`);
+room();
+visualViewport?.addEventListener('resize', () => {
+  room();
+  if (at.s === 'find' && at.scope === 'map' && brain) {
+    frame();
+    brain.home(null);
+    found();
+  }
+});
 function find() {
-  app.className = 'find';
+  const map = at.scope === 'map';
+  app.className = map ? 'find seek' : 'find';
   app.style.setProperty('--hue', '#eef1f6');
-  app.innerHTML = `<header><h1 class="sr">חיפוש</h1>
-      <div class="box"><input id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="מה תרצה להבין?" aria-label="חיפוש בפרויקט" value="${esc(at.q)}" /></div>
-      <div class="only" role="group" aria-label="סינון">${Object.entries(ONLY)
-        .map(([k, t]) => `<button data-only="${k}" aria-pressed="${at.only === k}">${t}</button>`)
-        .join('')}</div></header>
+  app.innerHTML = `<header><h1 class="sr">${map ? 'חיפוש במפה' : 'מה תרצה להבין?'}</h1>
+      <div class="box"><input id="q" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${map ? 'חלק, קובץ או מילה' : 'מה תרצה להבין?'}" aria-label="חיפוש" value="${esc(at.q)}" /><span class="ghost"><span aria-hidden="true"></span><button tabindex="-1" aria-label="להשלים"></button></span></div>
+      <button id="x" aria-label="לסגור את החיפוש"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m2 2 12 12M14 2 2 14"/></svg></button></header>
     <div id="hits" role="region" aria-label="תוצאות"></div>`;
-  const q = $('#q');
+  const q = $('#q'),
+    [typed, more] = app.querySelector('.ghost').children;
   let wait = 0;
-  q.oninput = () => {
+  const ghost = () => {
+    book();
+    typed.textContent = q.value;
+    /* בלי השלמה כשהסמן באמצע, או כשאין לה מקום */
+    more.textContent = q.selectionEnd === q.value.length ? complete(titles(at.scope), q.value) : '';
+    if (typed.parentElement.scrollWidth > typed.parentElement.clientWidth + 1) more.textContent = '';
+  };
+  const typing = () => {
+    ghost();
     clearTimeout(wait);
     wait = setTimeout(() => {
       at.q = q.value;
@@ -864,73 +906,111 @@ function find() {
       found();
     }, 90);
   };
-  /* "חיפוש" במקלדת סוגר אותה, כדי לראות את התוצאות */
-  q.onkeydown = (e) => e.key === 'Enter' && !e.isComposing && q.blur();
-  app.querySelectorAll('[data-only]').forEach(
-    (b) =>
-      (b.onclick = () => {
-        at.only = b.dataset.only;
-        app.querySelectorAll('[data-only]').forEach((x) => x.setAttribute('aria-pressed', x === b));
-        remember();
-        found();
-      }),
-  );
+  const take = () => {
+    q.value += more.textContent;
+    typing();
+    q.focus();
+  };
+  q.oninput = typing;
+  more.onpointerdown = (e) => e.preventDefault(); // המקלדת נשארת פתוחה
+  more.onclick = take;
+  /* "חיפוש" במקלדת: קודם משלים, ואם אין מה להשלים סוגר אותה כדי לראות את התוצאות */
+  q.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if ((e.key === 'Enter' || e.key === 'Tab') && more.textContent) {
+      e.preventDefault();
+      take();
+    } else if (e.key === 'Enter') q.blur();
+  };
+  $('#x').onclick = () => history.back();
+  if (map) {
+    tags([]);
+    names([], false);
+    frame();
+    if (brain) {
+      brain.home(null);
+      brain.seen = null;
+      brain.onplay = null;
+      brain.onpick = (i) => i >= 0 && openHit(parts[i].id);
+    }
+  } else scrollTo(0, 0);
+  ghost();
   found();
+  if (at.fresh) {
+    at.fresh = false;
+    remember();
+    q.focus();
+  }
 }
 /** "חזרה" מהסבר מחזירה לאותן תוצאות */
 const remember = () => history.replaceState({ ...history.state, at: snap() }, '');
 function found() {
   const box = $('#hits');
   if (!box) return;
-  const rs = results(),
+  const map = at.scope === 'map',
     asked = at.q.trim(),
+    /* בלימוד רק מה שיש מה לקרוא עליו. במפה גם קבצים ופונקציות */
+    rs = asked
+      ? search(book(), asked, 60)
+          .filter((r) => map || !byId(r.id) || byId(r.id).x)
+          .slice(0, map ? 20 : 12)
+      : [],
     lit = (bits) => bits.map(([t, on]) => (on ? `<mark>${esc(t)}</mark>` : esc(t))).join(''),
-    row = (r, first) => {
-      const [kind, rest] = r.id.startsWith('route:')
-          ? ['מסלול', r.id.slice(6)]
-          : r.id.startsWith('dec:')
-            ? ['החלטה', r.id.slice(4)]
-            : ['', ''],
-        p = kind ? null : byId(r.id),
-        d = kind === 'החלטה' && decisions().find((x) => x.id === rest),
-        head = p ? (p.table ? `הטבלה ${label(p)}` : label(p)) : esc(d ? d.t : B().routes[rest].q),
-        where = p ? `<span data-c="${color(p)}" class="spot">${esc(B().areas[p.a].name)}</span>` : `<span>${kind}</span>`,
-        said = p && !p.x ? `<bdi dir="ltr">${esc(p.table ? '' : file(p))}</bdi>` : lit(r.bits);
-      return `<li><button data-hit="${esc(r.id)}"${first ? ' class="first"' : ''}><span class="line">${where}${p ? chip(p) : d ? '' : `<span>${B().routes[rest].s.length} תחנות</span>`}</span><b>${head}</b>${said ? `<span class="said">${r.field !== 'idea' && said && p?.x ? `<em>${FIELD[r.field]}:</em> ` : ''}${said}</span>` : ''}</button></li>`;
-    },
-    inParts = rs.filter((r) => byId(r.id));
+    row = (attr, head, side, said = '') =>
+      `<li><button ${attr}><span><b>${whole(head)}</b>${side}</span>${said ? `<span class="said">${said}</span>` : ''}</button></li>`,
+    hit = (r, i) => {
+      const at0 = `data-hit="${esc(r.id)}"`;
+      if (r.id.startsWith('route:')) {
+        const x = B().routes[r.id.slice(6)];
+        return row(at0, esc(x.q), `<small>מסלול, ${x.s.length} תחנות</small>`);
+      }
+      if (r.id.startsWith('dec:'))
+        return row(at0, esc(decisions().find((x) => x.id === r.id.slice(4)).t), '<small>החלטה</small>');
+      const p = byId(r.id);
+      return row(
+        at0,
+        p.table ? `הטבלה ${label(p)}` : label(p),
+        `<small class="spot" data-c="${color(p)}">${esc(B().areas[p.a].name)}</small>`,
+        /* המשפט שעונה על השאלה, רק לתוצאות הראשונות. אחר כך הכותרות מספיקות */
+        !map && i < 3 && p.x ? lit(r.bits) : '',
+      );
+    };
   box.innerHTML = rs.length
-    ? `${inParts.length > 1 ? `<button class="show" id="light">להדליק במוח ${inParts.length > 12 ? 'את 12 הראשונות' : `את ${inParts.length} התוצאות`}</button>` : ''}<ul>${rs.map((r, i) => row(r, !i && asked)).join('')}</ul>${asked ? '<button class="askc" id="askq">לא מצאת? לשאול את Claude</button>' : ''}`
-    : asked || at.only
-      ? `<p class="lead">${asked ? 'לא מצאתי משהו שמתאים.' : ({ miss: 'אין כרגע חלקים שטעית בהם.', due: 'אין חזרות שמחכות.', done: 'עוד לא הבנת חלקים. מתחילים במסלול.' }[at.only] ?? 'אין כאן כלום.')}</p>${asked ? `<p class="soft">${at.only ? 'אולי זה מוסתר על ידי הסינון למעלה.' : 'נסה מילה אחרת, או שם של פונקציה או קובץ.'}</p><button class="go" id="askq">לשאול את Claude</button>` : ''}`
-      : `<p class="soft">שואלים במילים רגילות, או כותבים שם של פונקציה. למשל:</p><ul>${[
-          ...B().routes.map((x) => x.q),
-          ...decisions().map((d) => d.t),
-        ]
-          .slice(0, 8)
-          .map((t) => `<li><button data-try="${esc(t)}"><b>${esc(t)}</b></button></li>`)
-          .join('')}</ul>`;
-  /* מדיניות האבטחה חוסמת style בתוך HTML */
-  box.querySelectorAll('[data-c]').forEach((e) => e.style.setProperty('--c', e.dataset.c));
-  box.querySelectorAll('[data-try]').forEach(
-    (b) =>
-      (b.onclick = () => {
-        at.q = $('#q').value = b.dataset.try;
-        remember();
-        found();
-        scrollTo(0, 0);
-      }),
-  );
+    ? `<ul>${rs.map(hit).join('')}</ul><button class="askc" id="askq">לא מצאת? לשאול את Claude</button>`
+    : asked
+      ? '<p>לא מצאתי משהו שמתאים. נסה מילה אחרת, או שם של פונקציה או קובץ.</p><button class="askc" id="askq">לשאול את Claude</button>'
+      : `<ul>${
+          map
+            ? looks()
+                .map((l) => row(`data-look="${l.k}"`, l.t, ''))
+                .join('')
+            : [
+                ...B().routes.map((x, i) => row(`data-hit="route:${i}"`, esc(x.q), `<small>מסלול, ${x.s.length} תחנות</small>`)),
+                ...decisions().map((d) => row(`data-hit="dec:${esc(d.id)}"`, esc(d.t), '<small>החלטה</small>')),
+              ]
+                .slice(0, 7)
+                .join('')
+        }</ul>`;
+  paint(box);
+  box.scrollTop = 0;
   box.querySelectorAll('[data-hit]').forEach((b) => (b.onclick = () => openHit(b.dataset.hit)));
-  $('#light')?.addEventListener('click', () =>
-    over({ s: 'map', head: at.q.trim() || ONLY[at.only], from: 'find', hits: inParts.slice(0, 12).map((r) => r.id), cell: null }),
-  );
+  box.querySelectorAll('[data-look]').forEach((b) => (b.onclick = () => look(b.dataset.look)));
+  const cells = rs.filter((r) => byId(r.id)).map((r) => r.id);
+  /* במפה התאים נדלקים תוך כדי הקלדה */
+  if (map && brain) {
+    const on = cells.slice(0, 12).map((id) => parts.findIndex((p) => p.id === id));
+    if (on.length) brain.lit(on);
+    else if (brain.mode.k === 'hits') {
+      brain.mode = { k: 'home', area: null };
+      brain.light();
+    }
+  }
   $('#askq')?.addEventListener('click', () => {
     const text = askText({
       project: B().project,
       repo: B().code?.repo,
       ask: asked,
-      near: inParts.slice(0, 6).map((r) => byId(r.id).x?.t ?? last(byId(r.id))),
+      near: cells.slice(0, 6).map((id) => byId(id).x?.t ?? last(byId(id))),
     });
     window.open(`https://claude.ai/new?q=${encodeURIComponent(text)}`, '_blank', 'noopener');
   });
@@ -943,11 +1023,12 @@ function over(next) {
 }
 function openHit(id) {
   if (id.startsWith('route:'))
-    return root({ s: 'route', open: true, route: +id.slice(6), stop: null, cell: null, play: null, hits: null });
+    /* המסלול נפתח מעל המסך הראשי, ולא מעל החיפוש */
+    return void ((after = () => openRoute(+id.slice(6))), history.go(-depth()));
   if (id.startsWith('dec:')) return go({ s: 'decision', id: id.slice(4) });
   const p = byId(id);
   /* מהחיפוש באים לקרוא, ולכן נפתח ההסבר ולא השאלה, גם כשמחכה חזרה */
-  p.x ? go({ s: 'lesson', id, pool: 'area', peek: false }) : over({ s: 'map', cell: parts.indexOf(p), hits: null });
+  p.x ? go({ s: 'lesson', id, pool: 'area', peek: false }) : over({ s: 'map', cell: parts.indexOf(p), hits: null, from: 'find' });
 }
 /** חלקים שדולקים יחד במוח, עם שמות: תוצאות חיפוש, החלטה, או מבט מהמפה */
 function inBrain() {
@@ -959,7 +1040,7 @@ function inBrain() {
   app.innerHTML = `<header><h1>${esc(at.head)}</h1></header>
     <section class="card small"><p class="line"><span>לחץ על תא דולק כדי לפתוח אותו</span></p>
       ${first ? `<button class="go" id="first"><small>להתחיל עם</small><span>${name(first)}</span></button>` : ''}
-      <div class="two"><button id="res">${at.from === 'find' ? 'חזרה לתוצאות' : 'חזרה'}</button><button id="list">כרשימה</button></div></section>`;
+      <div class="two"><button id="res">חזרה</button><button id="list">כרשימה</button></div></section>`;
   $('#res').onclick = () => history.back();
   $('#list').onclick = () => list(at.head, xs);
   $('#first')?.addEventListener('click', () => start(first, 'area'));

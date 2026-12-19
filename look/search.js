@@ -133,11 +133,33 @@ export function search(ix, text, limit = 30) {
   const out = [...score]
     .map(([i, s]) => ({ i, s: s.v * (s.n / qs.length) ** 1.5 * (ix.docs[i].boost ?? 1) }))
     .sort((a, b) => b.s - a.s);
-  const top = out[0]?.s ?? 0;
+  /* מי שהכותרת שלו מתחילה בדיוק במה שהוקלד הוא ראשון. כך ההשלמה והתוצאה הראשונה תמיד מסכימות */
+  const t = flat(text).trim(),
+    first = (o) => t.length > 1 && flat(ix.docs[o.i].title).startsWith(t);
+  out.sort((a, b) => first(b) - first(a) || b.s - a.s);
+  const top = Math.max(0, ...out.map((o) => o.s));
   return out
-    .filter((o) => o.s > top * 0.12)
+    .filter((o) => o.s > top * 0.12 || first(o))
     .slice(0, limit)
     .map((o) => ({ id: ix.docs[o.i].id, s: o.s, ...quote(ix.docs[o.i], hit) }));
+}
+/**
+ * השלמה תוך כדי הקלדה: מה להוסיף אחרי מה שכבר כתבת. קודם כותרת שמתחילה כך, ואז המילה שעוד מקלידים.
+ * titles לפי חשיבות, ולכן הראשונה שמתאימה היא הנכונה.
+ */
+export function complete(titles, text) {
+  const t = text.toLowerCase().replace(/^\s+/, '');
+  if (t.trim().length < 2) return '';
+  const whole = titles.find((x) => x.toLowerCase().startsWith(t) && x.length > t.length);
+  if (whole) return whole.slice(t.length);
+  const w = /[^\s]+$/.exec(t)?.[0] ?? '';
+  if (w.length < 2) return '';
+  const n = new Map();
+  for (const x of titles)
+    for (const y of x.match(/[A-Za-z0-9א-ת'׳"״-]+/g) ?? [])
+      if (y.length > w.length && y.toLowerCase().startsWith(w)) n.set(y, (n.get(y) ?? 0) + 1);
+  const best = [...n].sort((a, b) => b[1] - a[1])[0];
+  return best ? best[0].slice(w.length) : '';
 }
 const matches = (w, hit) => Math.max(0, ...[...forms(flat(w))].map((x) => hit.get(x) ?? 0));
 /** המשפט שהכי עונה על השאלה, מחולק לקטעים: [טקסט, מודגש]. מילה נרדפת מודגשת רק כשהמילה עצמה לא במשפט */

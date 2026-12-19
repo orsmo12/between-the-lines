@@ -156,7 +156,8 @@ export function hop(N, a, b) {
 }
 
 /** הדרך המוארת של מסלול. s = התחנות, real = הדרך האמיתית בקוד. מחזיר את התאים שהדרך עוברת בהם */
-export function wire(into, U, N, pos, s, real) {
+/** rgb(i) = הצבע של התחום של התא. הקו עובר מהצבע של תא אחד לצבע של הבא, ולכן כל מסלול נראה אחר בלי צבעים חדשים */
+export function wire(into, U, N, pos, s, real, rgb) {
   const r = real ?? s,
     via = [],
     legs = [];
@@ -168,26 +169,35 @@ export function wire(into, U, N, pos, s, real) {
     if (w) via.push(...w);
     if (b === s[k0 + 1]) k0++;
   });
-  const m = (i, k) => {
-    const mine = legs.map((l, j) => [l[2], j]).filter((l) => l[0] === k);
-    return new THREE.ShaderMaterial({
-      uniforms: { thin: { value: 1 }, ...U, at: { value: i - mine[0][1] }, all: { value: mine.length }, on: { value: 0 } },
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      /* thin: כשמתקרבים הקו נשאר קו, ולא הופך לצינור שמסתיר הכול */
-      vertexShader:
-        'uniform float thin;varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position-normal*.0013*(1.-thin),1.);}',
-      fragmentShader:
-        'uniform float time,at,all,on;varying float u;void main(){float g=(at+u)/all,d=(g-fract(time*.35)*1.3+.15)*all,s=exp(-d*d*14.)*step(.9,on);gl_FragColor=vec4(vec3(.85,.9,1.)*(on*.45+s*1.5),1.);}',
-    });
-  };
+  const soft = (i) => rgb(i).clone().convertLinearToSRGB().multiplyScalar(1.1),
+    m = (i, k, a, b) => {
+      const mine = legs.map((l, j) => [l[2], j]).filter((l) => l[0] === k);
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          thin: { value: 1 },
+          ...U,
+          at: { value: i - mine[0][1] },
+          all: { value: mine.length },
+          on: { value: 0 },
+          ca: { value: soft(a) },
+          cb: { value: soft(b) },
+        },
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        /* thin: כשמתקרבים הקו נשאר קו, ולא הופך לצינור שמסתיר הכול */
+        vertexShader:
+          'uniform float thin;varying float u;void main(){u=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position-normal*.0013*(1.-thin),1.);}',
+        fragmentShader:
+          'uniform float time,at,all,on;uniform vec3 ca,cb;varying float u;void main(){float g=(at+u)/all,d=(g-fract(time*.35)*1.3+.15)*all,s=exp(-d*d*14.)*step(.9,on);gl_FragColor=vec4(mix(mix(ca,cb,smoothstep(.1,.9,u)),vec3(1.),s*.55)*(on*.5+s*1.5),1.);}',
+      });
+    };
   legs.forEach(([a, b, k], i) => {
     const real = N[a].down.includes(b),
       q = real ? arc(pos[a], pos[b]) : arc(pos[b], pos[a]);
     const c = real ? q : new THREE.QuadraticBezierCurve3(q.v2, q.v1, q.v0),
-      t = new THREE.Mesh(new THREE.TubeGeometry(c, 40, 0.0013, 6), m(i, k));
+      t = new THREE.Mesh(new THREE.TubeGeometry(c, 40, 0.0013, 6), m(i, k, a, b));
     t.userData = { k, ends: [a, b] };
     into.add(t);
   });

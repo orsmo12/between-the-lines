@@ -112,6 +112,17 @@ test('React: תגית מפעילה רכיב, ייבוא ברירת מחדל ו-l
   ]);
 });
 
+test('חיפוש: ההשלמה והתוצאה הראשונה מסכימות, ומילה חלקית מושלמת', async () => {
+  const { complete, index, search } = await import('../look/search.js'),
+    heads = ['מה קורה כשה-AI מגיע למגבלה?', 'מה קורה כשמכסת ה-AI נגמרת', 'לזכור את המכסה בין ריצות'],
+    ix = index(heads.map((title, id) => ({ id, title, idea: 'הקוד שומר את המכסה.' })));
+  assert.equal('מה קו' + complete(heads, 'מה קו'), heads[0]);
+  assert.equal(search(ix, 'מה קו')[0].id, 0);
+  assert.equal(complete(heads, 'איך לזכ'), 'ור');
+  assert.equal(complete(heads, 'מה קורה '), 'כשה-AI מגיע למגבלה?');
+  assert.deepEqual([complete(heads, ''), complete(heads, 'מ'), complete(heads, 'בלוקצ׳יין')], ['', '', '']);
+});
+
 test('משקלים: תמיד 100, שכבה ריקה מתחלקת, תיקון ידני משנה', () => {
   const f = { 'a.py': PY(), 'b.py': 'X = 1\n', 'c.sql': 'create table x (id int);' };
   for (const tiers of [

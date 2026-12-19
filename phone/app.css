@@ -209,13 +209,9 @@ dt {
   font-size: 16px;
 }
 .ex {
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--hue) 13%, var(--bg));
-}
-.ex h2 {
-  font-size: 16px;
-  color: var(--hue);
+  margin-top: 10px;
+  color: #c3cad6;
+  font-size: 17px;
 }
 details {
   border-top: 1px solid #262c3b;
@@ -269,16 +265,33 @@ pre {
   font-size: 21px;
   line-height: 1.45;
 }
-.opts {
-  display: grid;
-  gap: 10px;
-}
 .opts button {
-  min-height: 60px;
-  padding: 10px 18px;
-  border: 2px solid #2a3040;
-  border-radius: 18px;
-  background: #111624;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 0;
+  border-bottom: 1px solid #232a3a;
+  font-size: 18px;
+}
+.opts .yes,
+.opts .no {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+}
+.opts .yes {
+  color: #8fe6a6;
+}
+.opts .no {
+  color: #ffcf8f;
+}
+.opts .yes::after {
+  content: 'התשובה הנכונה';
+  font-size: 14px;
+}
+.opts .no::after {
+  content: 'מה שבחרת';
+  font-size: 14px;
 }
 .code {
   display: grid;
@@ -301,11 +314,13 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.yes {
+
+.code .yes {
   background: #1b4a2c !important;
   border-color: #6fe38f !important;
 }
-.no {
+
+.code .no {
   background: #5b3a12 !important;
   border-color: #ffa24a !important;
 }
@@ -1073,5 +1088,217 @@ mark {
 @media (prefers-reduced-motion: reduce) {
   .find header {
     animation: none;
+  }
+}
+
+/* לימוד: המוח למעלה, והטקסט עולה מתוך החושך מתחתיו */
+.learn {
+  position: relative;
+  z-index: 2;
+  max-width: none;
+  min-height: calc(100% - var(--stage));
+  margin-top: var(--stage);
+  padding: 2px max(22px, calc(50% - 280px)) 0;
+  background: var(--bg);
+}
+.learn::before {
+  content: '';
+  position: absolute;
+  inset: -54px 0 auto;
+  height: 54px;
+  background: linear-gradient(transparent, var(--bg));
+  pointer-events: none;
+}
+/* מאחורי הסצנה חשוך יותר, כדי שהקווים של המוח לא יעברו דרך המילים */
+.talk::before {
+  inset: -128px 0 auto;
+  height: 128px;
+  background: linear-gradient(transparent, #07090fd9 40px, var(--bg));
+}
+[data-play] .talk::before {
+  inset: -54px 0 auto;
+  height: 54px;
+}
+.learn .top {
+  position: absolute;
+  top: calc(var(--stage) * -1 + env(safe-area-inset-top) + 8px);
+  inset-inline: max(20px, calc(50% - 280px));
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  pointer-events: none;
+}
+.learn .top button {
+  justify-self: start;
+  min-width: 48px;
+  pointer-events: auto;
+  color: var(--ink);
+  text-decoration: none;
+  text-shadow: 0 0 8px var(--bg);
+}
+.learn .top #home {
+  grid-column: 3;
+  justify-self: end;
+}
+.learn .stops {
+  opacity: 1;
+}
+.learn .stops i {
+  width: 8px;
+  height: 8px;
+}
+.learn .stops .on {
+  width: 13px;
+  height: 13px;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+#refocus {
+  position: absolute;
+  top: -50px;
+  inset-inline: 0;
+  width: max-content;
+  min-height: 44px;
+  margin: 0 auto;
+  font-size: 15px;
+  text-shadow:
+    0 0 8px var(--bg),
+    0 0 3px var(--bg);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.scene {
+  position: absolute;
+  top: -86px;
+  inset-inline: 12px;
+  max-width: 560px;
+  height: 70px;
+  margin: 0 auto;
+  direction: ltr;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+[data-play] .scene {
+  opacity: 0;
+}
+.who {
+  position: absolute;
+  direction: rtl;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  translate: -50% 0;
+  text-align: center;
+  transition:
+    left 0.6s,
+    opacity 0.35s;
+}
+.who.new,
+.who.gone {
+  opacity: 0;
+}
+.who span {
+  font-size: 15px;
+  line-height: 1.25;
+  color: #c3cad6;
+  text-shadow:
+    0 0 8px var(--bg),
+    0 0 3px var(--bg);
+}
+.who b,
+.fly {
+  padding: 3px 11px;
+  border-radius: 9px;
+  background: #1d2433;
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 600;
+  font-style: normal;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+  transition:
+    background 0.3s,
+    color 0.3s;
+}
+.who .good {
+  background: #16331f;
+  color: #8fe6a6;
+}
+.who .bad {
+  background: #3b201d;
+  color: #ffb3a8;
+}
+.who .off {
+  background: none;
+  color: var(--soft);
+  font-weight: 400;
+}
+.fly {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  direction: rtl;
+  background: var(--hue);
+  color: #0b0e16;
+}
+.say {
+  min-height: 5.6em;
+}
+.learn footer {
+  margin-inline: -10px;
+  padding-inline: 10px;
+}
+.walk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 54px;
+}
+.walk #prev {
+  min-width: 54px;
+  min-height: 48px;
+  color: var(--soft);
+}
+.walk #prev:disabled {
+  visibility: hidden;
+}
+.walk .go {
+  width: auto;
+  padding: 0 24px;
+}
+.walk #next {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--hue);
+  color: var(--bg);
+}
+.dots {
+  display: flex;
+  gap: 6px;
+}
+.dots i {
+  width: 7px;
+  height: 5px;
+  border-radius: 3px;
+  background: #3a4254;
+  transition: width 0.2s;
+}
+.dots .was,
+.dots .on {
+  background: var(--hue);
+}
+.dots .on {
+  width: 20px;
+}
+.learn .go {
+  background: var(--hue);
+}
+@media (prefers-reduced-motion: reduce) {
+  .who {
+    transition: none;
   }
 }

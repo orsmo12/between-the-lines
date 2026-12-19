@@ -596,6 +596,14 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
         );
       }
       if (!f) return reply(200, '{}');
+      /* בלי ref זה הענף הראשי: משם מגיעים הסיפורים */
+      if (opt.method !== 'PUT' && !u.searchParams.get('ref')) {
+        try {
+          return reply(200, g(up, 'show', `main:${f}`));
+        } catch {
+          return reply(404);
+        }
+      }
       if (opt.method !== 'PUT') gets.push(f);
       let text;
       try {
@@ -667,12 +675,16 @@ test('טלפון: תשובה עוברת דרך GitHub ונספרת פעם אחת
     assert.equal(ph.mine.length, 0);
     assert.equal(ph.status().s, 'מעודכן');
 
+    assert.deepEqual(ph.scenes, {}, 'אין עדיין סיפורים, והסנכרון לא נכשל');
+    const tale = { [A]: { steps: [{ say: 'א', show: [['דני', '1']] }] } };
+    writeFileSync(join(w, 'proj/scenes.json'), JSON.stringify(tale));
     writeFileSync(join(w, 'x.txt'), 'x');
     g(w, 'add', '.');
     g(w, 'commit', '-qm', 'two');
     g(w, 'push', '-q', 'origin', 'main');
     await ph.run();
     assert.equal(ph.status().s, 'יש חדש שלא כאן', 'הטלפון יודע שהמחשב מאחור');
+    assert.deepEqual(ph.scenes, tale, 'סיפור חדש מגיע לטלפון גם לפני שהמחשב נפתח');
     await e.checkRemote();
     await ph.run();
     assert.equal(ph.status().s, 'מעודכן');

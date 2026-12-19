@@ -223,17 +223,18 @@ export class Brain {
     this.spin = !this.calm.matches && area === null ? 0.05 : 0;
     this.light();
   }
-  /** תא אחד וכל מי שמחובר אליו */
-  cell(i, keep = false) {
+  /** תא אחד וכל מי שמחובר אליו. most = הכי רחוק שהמצלמה עומדת, למקום קטן שבו כל השכנים לא נכנסים */
+  cell(i, keep = false, most = Infinity) {
     if (!keep) this.drop();
     this.mode = { k: 'cell', i, at: performance.now() };
     this.spin = 0;
     const near = [...new Set([...this.N[i].up, ...this.N[i].down])]
       .map((k) => this.pos[k].distanceTo(this.pos[i]))
       .sort((a, b) => a - b);
+    const { w, h, gap } = this.room();
     this.aim(
       this.pos[i],
-      Math.min(0.8, Math.max(0.28, near[Math.min(3, near.length - 1)] ?? 0.3)),
+      Math.min(0.8, Math.max(0.28, near[Math.min(3, near.length - 1)] ?? 0.3), (most * TAN * Math.min(w, gap)) / h / 1.06),
       this.pos[i].clone().normalize(),
     );
     this.light();
@@ -543,9 +544,9 @@ export class Brain {
         out = [];
       if (show)
         for (let i = 0; i < this.N.length; i++) {
-          if (!must.has(i) && (!say.close || far > 1.5)) continue;
+          if (!must.has(i) && (!say.close || far > (say.close === true ? 1.5 : say.close))) continue;
           const d = this.cam.position.distanceTo(this.pos[i]);
-          if (!must.has(i) && d > far + 0.45) continue;
+          if (!must.has(i) && d > far + (say.close === true ? 0.45 : 0.9)) continue;
           const [x, y, z] = this.xy(this.pos[i]);
           if (z > 1 || x < 14 || x > this.w - 14 || y < this.free.top + 4 || y > this.h - this.free.bottom - 24) continue;
           const mid = Math.hypot(x / this.w - 0.5, (y - this.h / 2 + (this.shift ?? 0)) / this.h);

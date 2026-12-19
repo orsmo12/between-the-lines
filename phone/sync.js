@@ -3,7 +3,7 @@ import { missed, nextDue, nextLevel } from '../core/level';
 /* הכול נשמר רק במכשיר הזה. המפתח נשלח רק ל-api.github.com */
 const KEY = { token: 'btl.token', where: 'btl.where', list: 'btl.list' };
 /* לכל פרויקט מצב, תשובות ובדיקה משלו */
-const OWN = ['brain', 'mine', 'fresh'],
+const OWN = ['brain', 'mine', 'fresh', 'scenes'],
   own = (k, project) => `btl.${k}:${project}`;
 const read = (k, d = null) => {
   try {
@@ -44,6 +44,7 @@ export class Sync {
       brain: read(own('brain', n)),
       mine: read(own('mine', n), []),
       fresh: read(own('fresh', n), { at: '', lib: '', code: '' }),
+      scenes: read(own('scenes', n), { lib: '', all: {} }),
     });
   }
   #keep(k, n = this.where.project) {
@@ -57,6 +58,10 @@ export class Sync {
   }
   get fresh() {
     return this.#box().fresh;
+  }
+  /** סיפורים בצעדים, לפי מזהה של חלק. מגיעים ישר מההסברים, בלי לעבור דרך המחשב */
+  get scenes() {
+    return this.#box().scenes.all;
   }
   /** כל מה שעוד לא נשלח, מכל הפרויקטים */
   get waiting() {
@@ -236,6 +241,22 @@ export class Sync {
       code = repo ? await head(repo, true).catch(() => '') : '';
     this.#box(name).fresh = { at: new Date().toISOString(), lib, code };
     this.#keep('fresh', name);
+    await this.#tales(name, lib);
+  }
+  /** רק כשמשהו השתנה במאגר ההסברים. תקלה כאן לא עוצרת את הסנכרון: ההסברים עובדים גם בלי סיפור */
+  async #tales(name, lib) {
+    const box = this.#box(name);
+    if (!lib || box.scenes.lib === lib) return;
+    try {
+      const all = await (
+        await this.#get(this.#file('scenes.json', name), { headers: { Accept: 'application/vnd.github.raw+json' } })
+      ).json();
+      box.scenes = { lib, all };
+    } catch (e) {
+      if (e.status !== 404) return;
+      box.scenes = { lib, all: {} };
+    }
+    this.#keep('scenes', name);
   }
   run() {
     return (this.busy ??= (async () => {

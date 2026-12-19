@@ -1,4 +1,5 @@
 import { Brain } from './brain.js';
+import { stage } from './scene.js';
 import { Sync } from './sync.js';
 import { tomorrow, turn } from '../core/level';
 import { askText } from '../look/ask.js';
@@ -182,7 +183,9 @@ function synced() {
 }
 const main = () => at.s === 'route' || at.s === 'map',
   /* החיפוש במפה קורה מעל המוח. החיפוש בלימוד הוא רשימה לקריאה */
-  shown = () => main() || (at.s === 'find' && at.scope === 'map');
+  shown = () => at.s !== 'find' || at.scope === 'map',
+  /* הסבר, שאלה והחלטה: המוח למעלה והטקסט מתחתיו */
+  learning = () => !main() && at.s !== 'find';
 function dot() {
   const s = sync.status(),
     b = $('#sync');
@@ -270,7 +273,7 @@ const snap = () => ({ ...at }),
   depth = () => history.state?.d ?? 0;
 /** מסך ראשי מחליף את הקודם. הסבר ושאלה נוספים מעליו */
 function go(next) {
-  Object.assign(at, next);
+  Object.assign(at, next, next.s === 'lesson' ? { step: 0 } : null);
   if (main()) history.replaceState({ at: snap(), d: 0 }, '');
   else history.pushState({ at: snap(), d: depth() + 1 }, '');
   render();
@@ -365,6 +368,7 @@ function render(keep) {
   document.querySelectorAll('#nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.go === at.s));
   $('#gl').hidden = $('#tags').hidden = $('#names').hidden = !shown();
   document.body.dataset.at = at.s;
+  delete document.body.dataset.play;
   dot();
   ({ route, map, find, lesson, test, decision })[at.s](keep);
   if (!shown()) brain?.stop();
@@ -385,7 +389,7 @@ function frame() {
 /* "ה-AI" לא נשבר לשתי שורות */
 const whole = (html) => html.replace(/[^\s<>]+-[^\s<>]+/g, '<span class="nb">$&</span>');
 const namesBox = $('#names');
-/** שמות שמופיעים כשמתקרבים. must = תאים שתמיד מקבלים שם, close = גם כל מה שקרוב למצלמה, num = מספרי תחנות */
+/** שמות שמופיעים כשמתקרבים. must = תאים שתמיד מקבלים שם, close = גם כל מה שקרוב למצלמה, או המרחק שממנו זה מתחיל, num = מספרי תחנות */
 function names(must, close, num = new Map()) {
   if (!brain) return;
   namesBox.replaceChildren();
@@ -670,6 +674,7 @@ function play(R) {
     n >= 0 ? go({ play: null, stop: n }) : visit(i);
   };
 }
+const BACK = { lesson: 'חזרה להסבר', test: 'חזרה לשאלה' };
 /** תא אחד, מהמסלול או מהמפה. מכאן אפשר ללכת לשכנים שלו */
 function cell(c, R) {
   const i = at.cell,
@@ -687,10 +692,11 @@ function cell(c, R) {
   app.innerHTML = `<section class="card"><p class="line"><span>${esc(B().areas[c.a].name)}</span>${chip(c)}</p><h2>${c.table ? 'הטבלה ' : ''}${label(c)}</h2>
     <p class="soft">${rel}.${inFile ? ` נמצא בקובץ <bdi dir="ltr">${esc(file(c).split('/').at(-1))}</bdi>.` : ''}</p>
     ${c.x ? `<button class="go" id="act">${isDue(c) ? 'לחזור על זה' : c.v >= 2 ? 'לקרוא שוב' : 'ללמוד את זה'}</button>` : '<button class="go" id="askc">לשאול את Claude על זה</button>'}
-    <button class="alt" id="all">${R ? 'חזרה למסלול' : at.hits ? 'חזרה' : at.from === 'find' ? 'חזרה לחיפוש' : at.s === 'route' ? 'חזרה למסלולים' : 'חזרה למפה'}</button></section>`;
+    <button class="alt" id="all">${R ? 'חזרה למסלול' : at.hits ? 'חזרה' : at.from === 'find' ? 'חזרה לחיפוש' : BACK[at.from] ? BACK[at.from] : at.s === 'route' ? 'חזרה למסלולים' : 'חזרה למפה'}</button></section>`;
   $('#act')?.addEventListener('click', () => start(c, 'area'));
   $('#askc')?.addEventListener('click', () => askClaude(c));
-  $('#all').onclick = () => (at.hits || at.from === 'find' ? history.back() : depth() ? home() : go({ cell: null }));
+  $('#all').onclick = () =>
+    at.hits || at.from === 'find' || BACK[at.from] ? history.back() : depth() ? home() : go({ cell: null });
   tags([{ at: i, cls: `ring here ${mark(c)}`, html: '' }]);
   frame();
   if (!brain) return;
@@ -1058,13 +1064,17 @@ function inBrain() {
 function decision() {
   const d = decisions().find((x) => x.id === at.id);
   if (!d) return history.back();
-  app.className = 'page';
+  app.className = 'page learn';
   app.style.setProperty('--hue', '#eef1f6');
   app.innerHTML = `${bar()}<p class="eyebrow">החלטה בפרויקט</p><h1>${esc(d.t)}</h1><p class="lead">${esc(d.idea)}</p>
     <h2>${d.known === false ? 'מה כנראה הוביל לזה' : 'הסיבה'}</h2><p>${esc(d.why)}</p><h2>המחיר</h2><p>${esc(d.price)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(d.alt)}</p>
-    ${d.parts?.some((id) => byId(id)) ? '<button class="alt" id="where">לראות במוח איפה זה בקוד</button>' : ''}`;
+    ${d.parts?.some((id) => byId(id)) ? '<button class="alt" id="where">לראות את זה במוח המלא</button>' : ''}`;
   scrollTo(0, 0);
   wire();
+  above(
+    0.36,
+    d.parts?.filter(byId).map((id) => parts.indexOf(byId(id))),
+  );
   $('#where')?.addEventListener('click', () =>
     over({ s: 'map', head: d.t, from: 'decision', hits: d.parts.filter(byId), cell: null }),
   );
@@ -1103,36 +1113,136 @@ function keepRead(p) {
   if (!p.v) sync.answer(p, 'read', true);
   load();
 }
-const bar = (to = 'חזרה') =>
-    `<div class="top"><button id="back">${to}</button><button id="home">${depth() > 1 ? 'לצאת' : ''}</button></div>`,
+/** באיזו תחנה במסלול נמצאים עכשיו. -1 = ההסבר לא נפתח מתוך מסלול */
+const station = () => (at.pool === 'route' && at.s !== 'decision' ? stops().findIndex((p) => p.id === at.id) : -1);
+const bar = () => {
+    const k = station(),
+      s = stops();
+    return `<div class="top"><button id="back">חזרה</button>${
+      k < 0
+        ? ''
+        : `<span class="stops" role="img" aria-label="תחנה ${k + 1} מתוך ${s.length}">${s.map((p, i) => `<i class="${mark(p)}${i === k ? ' on' : ''}" data-c="${color(p)}"></i>`).join('')}</span>`
+    }<button id="home">${depth() > 1 ? 'לצאת' : ''}</button></div><div class="scene" aria-hidden="true"></div><button id="refocus" hidden>להחזיר את המוח למקום</button>`;
+  },
   wire = () => {
     $('#back').onclick = () => history.back();
     $('#home').onclick = home;
     $('#home').hidden = depth() < 2;
+    paint(app);
   };
+/**
+ * המוח שמעל הטקסט. size = איזה חלק מהמסך הוא מקבל, ids = התאים שמדובר עליהם, talk = יש סצנה ולכן צריך לה מקום.
+ * אותם כללים כמו במפה: מסובבים, מתקרבים ומקבלים שמות, ונגיעה בתא אחר פותחת אותו.
+ */
+function above(size, ids = [], talk = false) {
+  const H = Math.round(brain ? innerHeight * size : talk ? 170 : 60),
+    i = ids[0],
+    k = station(),
+    R = B().routes[at.route];
+  app.style.setProperty('--stage', `${H}px`);
+  app.classList.toggle('talk', talk);
+  if (!brain) return;
+  const space = (on) => (brain.free = { top: 52, bottom: innerHeight - H + (on ? 104 : 18) }),
+    /* אחרי גלילה הטקסט מכסה את המוח, ואין טעם לצייר אותו */
+    covered = () => learning() && (scrollY > H - 30 ? brain.on && brain.stop() : brain.on || brain.start());
+  onscroll = covered;
+  const aim = () => {
+    space(talk);
+    $('#refocus').hidden = true;
+    delete document.body.dataset.play;
+    if (at.s === 'decision') {
+      brain.hits(ids);
+      names(ids, 2.6);
+    } else {
+      if (k >= 0) brain.lay(R.s, R.r);
+      brain.cell(i, k >= 0, 2.1);
+      if (k >= 0) brain.path.children.forEach((t) => (t.material.uniforms.on.value = t.userData.k === k ? 1 : 0.25));
+      names(
+        [
+          ...new Set([
+            i,
+            ...(k >= 0 ? [R.s[k + 1], R.s[k - 1]].filter((x) => x !== undefined) : []),
+            ...brain.N[i].up,
+            ...brain.N[i].down,
+          ]),
+        ],
+        2.6,
+        k >= 0 ? new Map(R.s.map((x, n) => [x, n + 1])) : undefined,
+      );
+    }
+    brain.seen = null;
+  };
+  tags(ids.slice(0, 1).map((at0) => ({ at: at0, cls: at.s === 'decision' ? '' : `ring here ${mark(parts[at0])}`, html: '' })));
+  if (!ids.length) return brain.home(null);
+  aim();
+  $('#refocus').onclick = aim;
+  /* משחקים במוח? הסצנה זזה הצידה עד שחוזרים */
+  brain.onplay = () => {
+    if (document.body.dataset.play) return;
+    document.body.dataset.play = '1';
+    $('#refocus').hidden = false;
+    space(false);
+  };
+  brain.onpick = (j) => (j < 0 || j === i ? aim() : over({ s: 'map', cell: j, hits: null, from: at.s }));
+  return aim;
+}
+/** הסצנה של שאלה נמצאת לפי הנוסח שלה. שאלה שנוסחה מחדש לא מקבלת סצנה ישנה */
+const sceneOf = (p) => sync.scenes[p.id];
 function lesson() {
   const p = here(),
     x = p.x,
     q = which(p);
-  app.className = 'page';
+  const tale = sceneOf(p)?.steps ?? [],
+    /* מה הכפתור הראשי עושה בסוף ההסבר */
+    [id, said] = at.peek
+      ? ['ret', 'חזרה לשאלה']
+      : p.v >= 2
+        ? ['on', 'סיימתי לקרוא']
+        : q
+          ? ['ask', q === 'second' ? 'לנסות שאלה אחרת' : 'לבדוק אותי']
+          : ['on', 'להמשיך הלאה'],
+    end = `<button class="go" id="${id}">${said}</button>`,
+    skips = id === 'ask' ? '<button class="alt" id="skip">לדלג</button>' : '',
+    wait = !at.peek && p.v < 2 && !q ? '<p class="soft">כבר ראית את התשובה, ולכן השאלה תחזור מחר.</p>' : '',
+    full = `<p>${esc(x.idea)}</p>${x.ex ? `<p class="ex">למשל: ${esc(x.ex)}</p>` : ''}`;
+  app.className = 'page learn';
   app.style.setProperty('--hue', color(p));
-  app.innerHTML = `${bar()}<p class="line"><span class="eyebrow">${esc(B().areas[p.a].name)}</span>${chip(p)}</p><h1>${esc(x.t)}</h1>
-    <p class="lead">${esc(x.idea)}</p>${x.ex ? `<div class="ex"><h2>לדוגמה</h2><p>${esc(x.ex)}</p></div>` : ''}
+  app.innerHTML = `${bar()}<h1>${whole(esc(x.t))}</h1>
+    ${tale.length ? '<p class="lead say" aria-live="polite"></p>' : `<div class="lead">${full}</div>`}
+    <div class="more">${tale.length ? `<details><summary>כל ההסבר בכתב</summary>${full}</details>` : ''}
     <details><summary>${x.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</summary><p>${esc(x.why)}</p></details>
     <details><summary>מה היה אפשר אחרת</summary><p>${esc(x.alt)}</p></details>
     ${x.lines?.length ? `<details><summary>השורות החשובות בקוד</summary>${x.lines.map(([c, t]) => `<pre dir="ltr">${esc(c)}</pre><p>${esc(t)}</p>`).join('')}</details>` : ''}
-    <button class="askc" id="askc">לשאול את Claude על זה</button>
-    <footer>${
-      at.peek
-        ? '<button class="go" id="ret">חזרה לשאלה</button>'
-        : p.v >= 2
-          ? '<button class="go" id="on">סיימתי לקרוא</button>'
-          : q
-            ? `<button class="go" id="ask">${q === 'second' ? 'לנסות שאלה אחרת' : 'הבנתי, לבדוק אותי'}</button><button class="alt" id="skip">לדלג</button>`
-            : '<p class="soft">כבר ראית את התשובה, ולכן השאלה תחזור מחר.</p><button class="go" id="on">להמשיך הלאה</button>'
+    <button class="askc" id="askc">לשאול את Claude על זה</button>${tale.length ? skips : ''}</div>
+    ${wait}<footer>${
+      tale.length
+        ? `<div class="walk"><button id="prev">אחורה</button><span class="dots" role="img">${tale.map(() => '<i></i>').join('')}</span><button id="next" aria-label="הלאה">${ON}</button>${end}</div>`
+        : end + skips
     }</footer>`;
   scrollTo(0, 0);
   wire();
+  const i = parts.indexOf(p),
+    aim = above(tale.length ? 0.44 : 0.36, [i], tale.length > 0);
+  if (tale.length) {
+    const draw = stage(app.querySelector('.scene'), calm),
+      step = (n, first) => {
+        at.step = n;
+        history.replaceState({ ...history.state, at: snap() }, '');
+        const last = n === tale.length - 1;
+        if (document.body.dataset.play) aim?.();
+        app.querySelector('.say').textContent = tale[n].say;
+        app.querySelector('.dots').setAttribute('aria-label', `שלב ${n + 1} מתוך ${tale.length}`);
+        app.querySelectorAll('.dots i').forEach((e, j) => (e.className = j === n ? 'on' : j < n ? 'was' : ''));
+        $('#prev').disabled = !n;
+        $('#next').hidden = last;
+        $(`.walk #${id}`).hidden = !last;
+        draw(tale[n]);
+        if (!first) brain?.spark(i);
+      };
+    $('#prev').onclick = () => step(at.step - 1);
+    $('#next').onclick = () => step(at.step + 1);
+    step(Math.min(at.step ?? 0, tale.length - 1), true);
+  }
   $('#askc').onclick = () => askClaude(p);
   /* כמה שניות על המסך הן קריאה. כניסה ויציאה מיד לא נספרות */
   if (!p.v) reading = setTimeout(() => keepRead(p), 8000);
@@ -1154,15 +1264,24 @@ function test() {
     x = p.x,
     q = at.kind === 'review' ? x.r : at.kind === 'second' && x.again ? x.again : x,
     was = answered.get(at.key);
-  app.className = 'page';
+  const tale = q.code ? null : sceneOf(p)?.ask?.[q.q];
+  app.className = 'page learn';
   app.style.setProperty('--hue', color(p));
-  app.innerHTML = `${bar()}<p class="eyebrow">${esc(x.t)}</p>${
+  app.innerHTML = `${bar()}${
     q.code
       ? `<h1>מצא את הבאג</h1><p>שינינו שורה אחת בקוד. לחץ עליה. יש לך שני ניסיונות.</p><p class="soft">תזכורת: ${esc(x.idea)}</p><div class="code" dir="ltr">${q.code.map((l, i) => (l.trim() ? `<button data-i="${i}">${esc(l)}</button>` : '<s></s>')).join('')}</div>`
       : `<h1 class="q">${esc(q.q)}</h1><div class="opts">${q.o.map((o, i) => `<button data-i="${i}">${esc(o)}</button>`).join('')}</div>`
   }<div id="say" role="status"></div><div class="two" id="help"><button id="peek">לקרוא את ההסבר</button><button id="skip">לדלג</button></div>`;
   scrollTo(0, 0);
   wire();
+  const aim = above(q.code ? 0.24 : tale ? 0.38 : 0.3, [parts.indexOf(p)], !!tale),
+    draw = tale && stage(app.querySelector('.scene'), calm);
+  draw?.(tale.before);
+  /* אחרי התשובה רואים מה באמת קורה, גם למי שטעה */
+  const reveal = () => {
+    if (document.body.dataset.play) aim?.();
+    draw?.(tale.after);
+  };
   $('#peek').onclick = () => go({ s: 'lesson', peek: true });
   $('#skip').onclick = () => {
     skip(p);
@@ -1170,23 +1289,25 @@ function test() {
   };
   const right = q.code ? q.row : q.a,
     picks = was?.picks ?? [];
-  const paint = () =>
+  const show = () =>
     app.querySelectorAll('[data-i]').forEach((e) => {
       const i = +e.dataset.i,
         over = picks.includes(right) || picks.length >= (q.code ? 2 : 1);
       if (picks.includes(i) && i !== right) e.classList.add('no');
       if (over && i === right) e.classList.add('yes');
+      if (over && !q.code && i !== right && !picks.includes(i)) e.hidden = true;
       e.disabled = over || picks.includes(i);
     });
   if (was) {
-    paint();
+    show();
+    reveal();
     return finish(p, was.ok, q, was);
   }
   app.querySelectorAll('[data-i]').forEach(
     (b) =>
       (b.onclick = () => {
         picks.push(+b.dataset.i);
-        paint();
+        show();
         const ok = picks.at(-1) === right;
         if (!ok && q.code && picks.length < 2) return void ($('#say').innerHTML = '<p>לא השורה הזו. עוד ניסיון אחד.</p>');
         const r = { picks, ok };
@@ -1200,10 +1321,8 @@ function test() {
         if (ok && now.v > p.v) brain?.spark(parts.indexOf(now));
         Object.assign(r, { v: now.v, due: now.due, more: which(now) === 'second' });
         finish(now, ok, q, r);
-        $('#say').scrollIntoView({
-          block: 'end',
-          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        });
+        reveal();
+        if (q.code) $('#say').scrollIntoView({ block: 'end', behavior: calm() ? 'instant' : 'smooth' });
       }),
   );
 }
@@ -1212,6 +1331,7 @@ function finish(p, ok, q, r) {
     next = nextOf(p.id),
     again = !ok && !review && r.more && which(p) === 'second';
   $('#help').hidden = true;
+  app.querySelector('.stops .on')?.setAttribute('class', `${mark(p)} on`);
   $('#say').innerHTML = `<h2>${ok ? (review ? 'זה נשאר אצלך' : 'נכון, התא נדלק') : 'עוד לא'}</h2>
     <p>${q.code ? `השורה המקורית:</p><pre dir="ltr">${esc(q.was)}</pre><p>` : esc(q.because)}</p>
     <p class="soft">${
@@ -1248,7 +1368,7 @@ addEventListener('resize', () => {
   w0 = innerWidth;
 });
 /* הגופן נטען אחרי הציור הראשון, והגבהים משתנים */
-document.fonts?.addEventListener('loadingdone', () => sync.ready && shown() && sheet.hidden && render(true));
+document.fonts?.addEventListener('loadingdone', () => sync.ready && shown() && !learning() && sheet.hidden && render(true));
 if (sync.ready) {
   prefs();
   load();

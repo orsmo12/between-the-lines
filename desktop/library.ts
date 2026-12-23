@@ -167,6 +167,10 @@ export class Library {
     const d = await readFile(join(this.dir, this.project, 'decisions.json'), 'utf8').then(JSON.parse, () => []);
     return (Array.isArray(d) ? d : []).filter((x) => x?.id && x.title && x.answer && x.question?.wrong?.length >= 2);
   }
+  /** סיפורים בצעדים לפי מזהה של חלק. אין קובץ? אין סיפורים, וההסברים עובדים כרגיל */
+  async scenes(): Promise<Record<string, unknown>> {
+    return readFile(join(this.dir, this.project, 'scenes.json'), 'utf8').then(JSON.parse, () => ({}));
+  }
   async tours(): Promise<unknown[]> {
     const t = await readFile(join(this.dir, this.project, 'tours.json'), 'utf8').then(JSON.parse, () => []);
     return Array.isArray(t) ? t : [];

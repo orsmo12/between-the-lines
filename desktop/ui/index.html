@@ -921,6 +921,97 @@
       #side footer > .alt:first-child + .go {
         margin-top: 0;
       }
+      /* סיפור בצעדים, כמו בטלפון */
+      .tale {
+        margin-bottom: 18px;
+      }
+      .tale .scene {
+        position: relative;
+        height: 72px;
+        margin-bottom: 10px;
+        direction: ltr;
+      }
+      .who {
+        position: absolute;
+        top: 0;
+        direction: rtl;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        translate: -50% 0;
+        text-align: center;
+        transition:
+          left 0.6s,
+          opacity 0.35s;
+      }
+      .who.new,
+      .who.gone {
+        opacity: 0;
+      }
+      .who span {
+        font-size: 14px;
+        color: #c3cad6;
+      }
+      .who b,
+      .fly {
+        padding: 3px 10px;
+        border-radius: 9px;
+        background: #1d2433;
+        font-size: 17px;
+        font-weight: 600;
+        font-style: normal;
+        white-space: nowrap;
+        unicode-bidi: plaintext;
+      }
+      .many b,
+      .many .fly {
+        padding: 4px 7px;
+        font-size: 14px;
+      }
+      .who .good {
+        background: #16331f;
+        color: #8fe6a6;
+      }
+      .who .bad {
+        background: #3b201d;
+        color: #ffb3a8;
+      }
+      .who .off {
+        background: none;
+        color: #aeb6c4;
+        font-weight: 400;
+      }
+      .fly {
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        left: 0;
+        direction: rtl;
+        background: #eef1f6;
+        color: #0b0e16;
+      }
+      .tale .say {
+        min-height: 4.4em;
+        font-size: 17px;
+      }
+      .tale .walk {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .tale .walk button:disabled {
+        visibility: hidden;
+      }
+      .tale .count {
+        font-size: 14px;
+        color: #aeb6c4;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .who {
+          transition: none;
+        }
+      }
       .lead {
         font-size: 18px;
         line-height: 1.5;

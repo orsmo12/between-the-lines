@@ -517,6 +517,7 @@ export class Engine {
       week: week < 0 ? now : week,
       tours: await this.tours(nodes),
       decisions: await this.decisions(nodes),
+      scenes: (await this.library?.scenes()) ?? {},
       sync: this.sync,
       prep: this.prep,
       next: this.next(),

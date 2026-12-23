@@ -110,6 +110,12 @@ function skip(p) {
   moved = true;
 }
 const dues = () => parts.filter(isDue).sort((a, b) => b.w - a.w),
+  /** מה השתנה בקוד בשבוע האחרון ויש עליו הסבר. החדש קודם, ועד 6 */
+  weeks = () =>
+    parts
+      .filter((p) => p.x && !p.table && p.c && Date.now() - +new Date(p.c) < WEEK)
+      .sort((a, b) => +new Date(b.c) - +new Date(a.c) || b.w - a.w)
+      .slice(0, 6),
   stops = () => (B().routes[at.route]?.s ?? []).map((i) => parts[i]);
 /** מה הדבר הבא. קודם באותו מקום, אחר כך מה שדילגת עליו, ואז שאר הפרויקט. לא נתקעים במסלול שנגמר */
 function nextOf(id) {
@@ -117,9 +123,11 @@ function nextOf(id) {
     here =
       at.pool === 'due'
         ? dues()
-        : at.pool === 'area'
-          ? parts.filter((p) => p.a === byId(id)?.a).sort((a, b) => b.w - a.w)
-          : stops(),
+        : at.pool === 'week'
+          ? weeks()
+          : at.pool === 'area'
+            ? parts.filter((p) => p.a === byId(id)?.a).sort((a, b) => b.w - a.w)
+            : stops(),
     rest = [...dues(), ...stops(), ...parts.filter((p) => p.x).sort((a, b) => b.w - a.w)];
   return here.find((p) => ok(p) && !skipped(p)) ?? here.find(ok) ?? rest.find((p) => ok(p) && !skipped(p)) ?? null;
 }
@@ -585,6 +593,9 @@ function rail(box, rest) {
 /** המסך הראשי של "ללמוד": שורה של מסלולים, כל אחד כקו תחנות. זה שבאמצע דולק במוח */
 function hub() {
   const due = dues(),
+    week = weeks(),
+    /* שני פריטים מיוחדים לפני המסלולים: מה לרענן, ומה השתנה בקוד */
+    sp = { due, week },
     all = B().routes.map((r, i) => {
       const s = r.s.map((j) => parts[j]),
         got = s.filter((p) => p.v >= 2).length;
@@ -594,21 +605,27 @@ function hub() {
     order = [...all].sort((a, b) => 'mid new done'.indexOf(a.k) - 'mid new done'.indexOf(b.k)),
     say = (r) =>
       r.k === 'done' ? 'למדת את כל המסלול' : r.k === 'mid' ? `הבנת ${r.got} מתוך ${r.st.length} תחנות` : 'עוד לא התחלת';
-  if (!due.length) at.due = false;
+  if (at.due && !sp[at.due === true ? 'due' : at.due].length) at.due = false;
+  if (at.due === true) at.due = 'due';
   if (!all[at.route]) at.route = order[0]?.i ?? 0;
   app.className = 'route';
   app.style.setProperty('--hue', '#eef1f6');
   app.innerHTML = `<header><h1 class="sr">ללמוד</h1><button class="ask" id="ask">מה תרצה להבין?${GLASS}</button></header>
     <section class="deck">${
       all.length
-        ? `<div class="rail">${
-            due.length
-              ? `<button class="tile" data-due><span class="stops" aria-hidden="true">${due
+        ? `<div class="rail">${[
+            ['due', due, due.length === 1 ? 'אחד לרענן היום' : `${due.length} לרענן היום`],
+            ['week', week, 'מה השתנה בקוד השבוע'],
+          ]
+            .filter(([, xs]) => xs.length)
+            .map(
+              ([k, xs, t]) =>
+                `<button class="tile" data-due="${k}"><span class="stops" aria-hidden="true">${xs
                   .slice(0, 4)
-                  .map((p) => `<i class="done" data-c="${color(p)}"></i>`)
-                  .join('')}</span><b>${due.length === 1 ? 'אחד' : due.length} לרענן היום</b></button>`
-              : ''
-          }${order
+                  .map((p) => `<i class="${k === 'due' ? 'done' : mark(p)}" data-c="${color(p)}"></i>`)
+                  .join('')}</span><b>${t}</b></button>`,
+            )
+            .join('')}${order
             .map(
               (r) =>
                 `<button class="tile long ${r.k}" data-route="${r.i}"><span class="stops" aria-hidden="true">${r.st.map((p) => `<i class="${mark(p)}" data-c="${color(p)}"></i>`).join('')}</span><b>${whole(esc(r.q))}</b><span class="sr">${say(r)}</span></button>`,
@@ -619,26 +636,28 @@ function hub() {
   paint(app);
   $('#ask').onclick = () => look4('learn');
   const tiles = [...app.querySelectorAll('.tile')],
-    mine = (t) => ('due' in t.dataset ? at.due : !at.due && +t.dataset.route === at.route);
+    mine = (t) => ('due' in t.dataset ? at.due === t.dataset.due : !at.due && +t.dataset.route === at.route),
+    /* ברשימה המיוחדת: הראשון שעוד לא הבנת, ואם הבנת הכול, הראשון */
+    first = (k) => sp[k].find((p) => k === 'due' || p.v < 2) ?? sp[k][0];
   tags([]);
   names([], false);
   /** מה שנבחר: נדלק במוח, והכפתור למטה ממשיך בדיוק ממנו */
   const pick = () => {
     const r = all[at.route],
-      p = at.due ? due[0] : r.st[current(r.st)];
+      p = at.due ? first(at.due) : r.st[current(r.st)];
     history.replaceState({ ...history.state, at: snap() }, '');
     tiles.forEach((t) => t.setAttribute('aria-pressed', mine(t)));
     const b = $('#act');
     b.style.setProperty('--c', color(p));
-    b.innerHTML = `<span><small>${at.due ? 'לרענן את' : r.k === 'done' ? 'לקרוא שוב' : r.k === 'mid' ? 'להמשיך עם' : 'להתחיל עם'}</small><b>${whole(name(p))}</b></span><i>${ON}</i>`;
+    b.innerHTML = `<span><small>${at.due === 'due' ? 'לרענן את' : at.due ? 'השתנה השבוע:' : r.k === 'done' ? 'לקרוא שוב' : r.k === 'mid' ? 'להמשיך עם' : 'להתחיל עם'}</small><b>${whole(name(p))}</b></span><i>${ON}</i>`;
     b.hidden = !p.x;
-    b.onclick = () => start(p, at.due ? 'due' : 'route');
+    b.onclick = () => start(p, at.due || 'route');
     if (!brain) return;
     const fresh = brain.mode.k !== 'many' || brain.wide !== innerWidth || !brain.on;
     brain.wide = innerWidth;
     if (at.due) {
       if (fresh) brain.many([], 0, true);
-      brain.lit(due.map((x) => parts.indexOf(x)));
+      brain.lit(sp[at.due].map((x) => parts.indexOf(x)));
     } else if (fresh || brain.seen !== r.i) brain.many([r], 0.95, fresh);
     brain.seen = at.due ? null : r.i;
   };
@@ -656,12 +675,12 @@ function hub() {
     (t) =>
       (t.onclick = () => {
         if (!mine(t)) return center(t, 'smooth');
-        at.due ? start(due[0], 'due') : openRoute(at.route);
+        at.due ? start(first(at.due), at.due) : openRoute(at.route);
       }),
   );
   rail(app.querySelector('.rail'), (t) => {
     if (mine(t)) return;
-    if ('due' in t.dataset) at.due = true;
+    if ('due' in t.dataset) at.due = t.dataset.due;
     else Object.assign(at, { due: false, route: +t.dataset.route });
     pick();
   });

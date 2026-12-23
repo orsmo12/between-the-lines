@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { turn } from '../../core/level';
 import { cells, wire } from '../../look/cells.js';
 import { askText } from '../../look/ask.js';
+import { stage as scenery } from '../../phone/scene.js';
 import { FIELD, index, search } from '../../look/search.js';
 
 const $ = (s) => document.querySelector(s),
@@ -585,7 +586,9 @@ function panel() {
       side.innerHTML = `<header>${close}<h1>${nm(x)}</h1><p>מידע ששמור בענן. כאן נפגשים חלקים שלא קוראים זה לזה.</p></header><div id="body">${links}</div>`;
       return branches();
     }
-    const old = k?.old,
+    /* סיפור בצעדים: אותו קובץ ואותו ציור כמו בטלפון */
+    const tale = !k?.old && tab !== 'test' ? D.scenes?.[x.id]?.steps : null,
+      old = k?.old,
       due = isDue(x),
       can = k && !old; // יש הסבר עדכני, ולכן יש גם שאלה עליו
     const ask = live
@@ -614,7 +617,7 @@ function panel() {
     const body = {
       why: () =>
         k
-          ? `<p class="lead">${esc(k.idea)}</p>${k.ex ? `<div class="ex"><h2>לדוגמה</h2><p>${esc(k.ex)}</p></div>` : ''}${old ? '<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>' : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>${big}${old ? ask : ''}`
+          ? `${tale ? '<div class="tale"><div class="scene" aria-hidden="true"></div><p class="say" aria-live="polite"></p><div class="walk"><button class="txt" data-prev>אחורה</button><span class="count"></span><button class="txt" data-next>הלאה</button></div></div>' : ''}<p class="lead">${esc(k.idea)}</p>${k.ex ? `<div class="ex"><h2>לדוגמה</h2><p>${esc(k.ex)}</p></div>` : ''}${old ? '<p class="soft">ההסבר נכתב לפני השינוי האחרון בקוד.</p>' : ''}<h2>${k.whyKnown === false ? 'מה היה נשבר בלי זה' : 'למה ככה'}</h2><p>${esc(k.why)}</p><h2>מה היה אפשר אחרת</h2><p>${esc(k.alt)}</p>${big}${old ? ask : ''}`
           : `<p class="lead">${esc(sub(x) || 'עוד אין הסבר לחלק הזה, וגם אין הערה בקוד.')}</p>${ask}`,
       code: () =>
         `${k && Object.keys(k.lines).length ? `<p id="why" class="soft">לחץ על שורה צבועה כדי להבין אותה.</p>` : ''}${src}`,
@@ -637,6 +640,19 @@ function panel() {
     side.innerHTML = `<header class="${tab}">${close}<h1>${nm(x)}</h1>${k ? `<p class="soft">${ltr(x.n || base(x.f))}</p>` : ''}<div class="lv" role="img" aria-label="${LV[x.v]}">${[1, 2, 3, 4].map((i) => `<i class="${i <= x.v ? 'on' : ''}"></i>`).join('')}</div><p class="soft">${state}. ${share([x])} מכל הפרויקט</p><div class="tabs" role="tablist">${tabs}</div></header><div id="body">${body}${tab === 'why' ? more : ''}</div>${main && tab !== 'links' ? `<footer>${main}</footer>` : ''}`;
     if (tab === 'links') branches();
     if (tab === 'test') test(x);
+    if (tale && tab === 'why') {
+      const draw = scenery(side.querySelector('.scene'), () => matchMedia('(prefers-reduced-motion: reduce)').matches),
+        step = (n) => {
+          side.querySelector('.say').textContent = tale[n].say;
+          side.querySelector('.count').textContent = `צעד ${n + 1} מתוך ${tale.length}`;
+          side.querySelector('[data-prev]').disabled = !n;
+          side.querySelector('[data-next]').disabled = n === tale.length - 1;
+          side.querySelector('[data-prev]').onclick = () => step(n - 1);
+          side.querySelector('[data-next]').onclick = () => step(n + 1);
+          draw(tale[n]);
+        };
+      step(0);
+    }
   }
 }
 /* מה יש בקובץ, לפי מי שמפעיל את מי. כל פונקציה מופיעה פעם אחת, מתחת למי שהכי קרוב לנקודת הכניסה */
@@ -1191,7 +1207,7 @@ function drawTour() {
       );
   const now = T[at.tour].now,
     head = now
-      ? `<p class="soft">${isDue(x) ? 'חזרה' : 'חדש'}, ${esc(A[x.a].name)}</p>`
+      ? `<p class="soft">${isDue(x) ? 'לרענן' : 'חדש'}, ${esc(A[x.a].name)}</p>`
       : `<div class="steps" aria-hidden="true">${s.map((_, i) => `<i class="${i === at.stop ? 'on ' : ''}${mark(N[s[i]])}"></i>`).join('')}</div><p class="soft">${esc(T[at.tour].q)}${/[?.]$/.test(T[at.tour].q) ? '' : ','} תחנה ${at.stop + 1} מתוך ${s.length}</p>`;
   b.innerHTML = `${head}<h1>${x.x ? esc(x.x.t) : ltr(x.n)}</h1><p class="mark ${mark(x)}">${MARK[mark(x)]}</p><p>${isDue(x) ? 'כבר הבנת את החלק הזה. בוא נראה אם זה נשאר.' : esc(x.x?.idea ?? sub(x))}</p>${last ? '' : `<p class="soft">אחר כך: ${nm(N[s[at.stop + 1]])}</p>`}`;
   b.append(...(T[at.tour].now ? [deep, next] : x.v >= 2 && !isDue(x) ? [next, deep] : [deep, next]).map((f, i) => f(!!i)));
@@ -1617,7 +1633,7 @@ function learnBtn() {
   /* בלי מכסה יומית: רק מה הדבר הבא, ואז עוד אחד אם רוצים */
   const first = N.find((y) => y.id === x.ids[0]);
   b.textContent = x.q;
-  $('#plan').textContent = first ? `${x.review?.includes(first.id) ? 'חזרה' : 'הבא בתור'}: ${title(first)}` : '';
+  $('#plan').textContent = first ? `${x.review?.includes(first.id) ? 'לרענן' : 'הבא בתור'}: ${title(first)}` : '';
   b.onclick = () => {
     const s = D.next.ids.map((id) => N.findIndex((y) => y.id === id)).filter((i) => i >= 0);
     if (!s.length) return;
@@ -1698,7 +1714,18 @@ function status() {
       () => B.auto(!p.auto),
     );
   else row('Claude Code', 'לא חובה. משלים הסברים לקוד ישן', linking ? 'לבדוק שוב' : 'לחבר', linking ? relink : connect);
+  /* הדרך העיקרית שהסברים נכתבים: Claude שעובד על הפרויקט כותב אותם בסוף הסשן. ההוראה יושבת בפרויקט ב-Claude, ולא בקוד */
+  if (s.library === 'ok')
+    row('הסברים מכל סשן', 'מדביקים פעם אחת בהוראות של הפרויקט ב-Claude', copied ? 'הועתק' : 'להעתיק את ההוראה', async () => {
+      await navigator.clipboard.writeText(ASK_CLAUDE);
+      copied = true;
+      status();
+      setTimeout(() => ((copied = false), status()), 2500);
+    });
 }
+const ASK_CLAUDE =
+  'בסוף כל סשן שבו השתנה קוד: לצרף את הריפו orsmo12/between-the-lines-data, לקרוא את CLAUDE.md שבו, ולכתוב הסברים לשינויים לפי הכללים שם. אם הריפו לא נגיש, לכתוב לי בסוף הסשן "לא נכתבו הסברים".';
+let copied = false;
 /* ---- החלפת פרויקט: לחיצה על השם למעלה ---- */
 const projs = $('#projs'),
   shutProjs = () => {

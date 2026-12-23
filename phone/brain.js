@@ -306,11 +306,15 @@ export class Brain {
     }
     this.path.children.forEach((t) => (t.material.uniforms.on.value = power));
     this.scene.add(this.path);
-    const stay = this.mode.k === 'many' && !fresh;
-    this.mode = { k: 'many', on };
-    /* מעבר בין מסלולים מחליף רק את האור. המצלמה ממשיכה להסתובב מאיפה שהיא */
-    if (!stay) {
-      this.aim(V(0, 0.04, 0), 1.1, V(0.86, 0.2, 0.5));
+    const was = this.mode.k === 'many' ? this.mode.key : null,
+      key = routes.map((r) => r.s.join()).join('|');
+    this.mode = { k: 'many', on, key };
+    /* המסלול באמצע, ושלם, גם כשהוא בקצה המוח. בלי מסלול רואים את כל המוח */
+    if (fresh || was !== key) {
+      const ids = [...on],
+        c = ids.length ? this.mid(ids) : V(0, 0.04, 0),
+        r = ids.length ? Math.max(0.75, ...ids.map((i) => this.pos[i].distanceTo(c))) * 1.15 : 1.1;
+      this.aim(c, r, fresh ? V(0.86, 0.2, 0.5) : this.cam.position.clone().sub(this.look));
       this.spin = this.calm.matches ? 0 : 0.05;
     }
     this.light();
@@ -543,20 +547,34 @@ export class Brain {
       const had = new Set(this.names.map((n) => n.i)),
         must = new Map((say.must ?? []).map((i, k) => [i, k])),
         far = this.cam.position.distanceTo(this.look),
-        out = [];
+        out = [],
+        spare = [];
       if (show)
         for (let i = 0; i < this.N.length; i++) {
-          if (!must.has(i) && (!say.close || far > (say.close === true ? 1.5 : say.close))) continue;
+          if (!must.has(i) && (!say.close || far > (say.close === true ? 2.5 : say.close))) continue;
           const d = this.cam.position.distanceTo(this.pos[i]);
-          if (!must.has(i) && d > far + (say.close === true ? 0.45 : 0.9)) continue;
+          /* שם של אות אחת או שתיים (M, db) לא אומר כלום */
+          if (!must.has(i) && !this.parts[i].x && !this.parts[i].h && this.parts[i].id.split('::').at(-1).length < 3) continue;
           const [x, y, z] = this.xy(this.pos[i]);
           if (z > 1 || x < 14 || x > this.w - 14 || y < this.free.top + 4 || y > this.h - this.free.bottom - 24) continue;
+          /* רחוק מדי? נשמר בצד: אם המצלמה צמודה לחלל ריק, השמות הקרובים ביותר בכל זאת יופיעו */
+          if (!must.has(i) && d > far + (say.close === true ? 0.45 : 0.9)) {
+            spare.push({ i, d });
+            continue;
+          }
           const mid = Math.hypot(x / this.w - 0.5, (y - this.h / 2 + (this.shift ?? 0)) / this.h);
           out.push({
             i,
             s: must.has(i) ? must.get(i) * 0.01 - 9 : d + mid * 0.5 - (this.parts[i].x ? 0.15 : 0) - (had.has(i) ? 0.08 : 0),
           });
         }
+      if (show && say.close && out.length < 5 && far <= (say.close === true ? 2.5 : say.close))
+        out.push(
+          ...spare
+            .sort((a, b) => a.d - b.d)
+            .slice(0, 6 - out.length)
+            .map(({ i, d }) => ({ i, s: d })),
+        );
       say.draw(
         this.names,
         out

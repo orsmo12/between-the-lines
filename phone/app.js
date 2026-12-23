@@ -640,7 +640,7 @@ function hub() {
     /* ברשימה המיוחדת: הראשון שעוד לא הבנת, ואם הבנת הכול, הראשון */
     first = (k) => sp[k].find((p) => k === 'due' || p.v < 2) ?? sp[k][0];
   tags([]);
-  names([], false);
+  names([], true); // מתקרבים? מופיעים שמות, כמו במפה
   /** מה שנבחר: נדלק במוח, והכפתור למטה ממשיך בדיוק ממנו */
   const pick = () => {
     const r = all[at.route],
@@ -966,7 +966,7 @@ function find() {
   $('#x').onclick = () => history.back();
   if (map) {
     tags([]);
-    names([], false);
+    names([], true); // מתקרבים? מופיעים שמות, כמו במפה
     frame();
     if (brain) {
       brain.home(null);

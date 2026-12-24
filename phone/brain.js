@@ -220,10 +220,14 @@ export class Brain {
       c = ids?.length ? this.mid(ids) : V(0, 0.04, 0),
       /* תא בודד רחוק לא מקטין את כל התחום */
       far = (ids ?? []).map((i) => this.pos[i].distanceTo(c)).sort((x, y) => x - y),
-      r = ids?.length ? Math.max(0.4, far[Math.floor(far.length * 0.9)]) : 1.1;
+      r = ids?.length ? Math.max(0.4, far[Math.floor(far.length * 0.9)]) : this.whole(c);
     this.aim(c, r, ids?.length ? c.clone().normalize() : V(0.86, 0.2, 0.5));
     this.spin = !this.calm.matches && area === null ? 0.05 : 0;
     this.light();
+  }
+  /** כמה רחוק התא הכי רחוק מהמרכז. ככה כל המוח נכנס למסך, גם בפרויקט גדול */
+  whole(c) {
+    return Math.max(1.1, ...this.pos.map((v) => v.distanceTo(c))) * 1.04;
   }
   /** תא אחד וכל מי שמחובר אליו. most = הכי רחוק שהמצלמה עומדת, למקום קטן שבו כל השכנים לא נכנסים */
   cell(i, keep = false, most = Infinity) {

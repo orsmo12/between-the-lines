@@ -108,6 +108,7 @@ function skip(p) {
   };
   store.set(mineKey('skip'), JSON.stringify(skips));
   moved = true;
+  learned = null;
 }
 const dues = () => parts.filter(isDue).sort((a, b) => b.w - a.w),
   /** מה השתנה בקוד בשבוע האחרון ויש עליו הסבר. החדש קודם, ועד 6 */
@@ -290,7 +291,17 @@ function go(next) {
   app.focus({ preventScroll: true });
 }
 /* התקדמת? כשחוזרים למסלול הוא עובר לתחנה הבאה. אחרי טעות נשארים, כדי לראות את הסימן */
-let moved = false;
+let moved = false,
+  /** החלק שענית עליו נכון. החזרה למסלול ממשיכה מהתחנה שאחריו, ולא מתחילת המסלול */
+  learned = null;
+/** התחנה הבאה אחרי החלק שהבנת שעוד צריכה עבודה. אם אין כזו, null, ואז current() מחליט */
+function nextStop(s) {
+  const k = learned ? s.findIndex((p) => p.id === learned) : -1;
+  if (k < 0) return null;
+  const rest = s.map((p, i) => [p, i]).slice(k + 1);
+  const hit = rest.find(([p]) => (isDue(p) || open4(p)) && !skipped(p)) ?? rest.find(([p]) => p.v < 2);
+  return hit ? hit[1] : null;
+}
 const home = () => (depth() ? history.go(-depth()) : go({ s: 'route' }));
 /** למסך ראשי מכל עומק, בלי להשאיר צעדים ישנים מאחור */
 function root(next) {
@@ -325,7 +336,8 @@ addEventListener('popstate', (e) => {
   if (e.state?.at) {
     const same = open && e.state.at.s === at.s;
     at = { ...e.state.at, play: null };
-    if (main() && moved) at.stop = null;
+    if (main() && moved) at.stop = at.s === 'route' && at.open ? nextStop(stops()) : null;
+    if (main()) learned = null;
     if (main()) moved = false;
     if (!same || !open) render();
   }
@@ -1352,6 +1364,7 @@ function test() {
         sync.answer(p, at.kind === 'review' ? 'review' : 'question', ok);
         load();
         moved = ok;
+        learned = ok ? p.id : null;
         const now = here();
         if (ok && now.v > p.v) brain?.spark(parts.indexOf(now));
         Object.assign(r, { v: now.v, due: now.due, more: which(now) === 'second' });

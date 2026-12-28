@@ -6,7 +6,7 @@
 
 *A real project ([findjob](https://github.com/orsmo12/findjob): 722 functions and files, 2,032 connections) with sample progress data.*
 
-<img src="docs/phone.gif" width="640" alt="The phone app: the brain by area, what changed this week, a question, a route, a step-by-step story, a test, and switching projects">
+<img src="docs/phone.gif" width="640" alt="The phone app: the brain by area, zooming into single functions, a guided route, an explanation, and a question that lights up a station">
 
 *The phone app on two real projects, [findjob](https://github.com/orsmo12/findjob) and [home-poker](https://github.com/orsmo12/home-poker). The interface and the explanations are in Hebrew, because I built it for myself first.*
 

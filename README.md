@@ -8,7 +8,7 @@
 
 <img src="docs/phone.gif" width="640" alt="The phone app: the brain by area, what changed this week, a question, a route, a step-by-step story, a test, and switching projects">
 
-*The phone app on two real projects, [findjob](https://github.com/orsmo12/findjob) and [home-poker](https://github.com/orsmo12/home-poker). The interface and the explanations are in Hebrew, because I built it for myself first. [Video with sound, 43 seconds](docs/phone.mp4).*
+*The phone app on two real projects, [findjob](https://github.com/orsmo12/findjob) and [home-poker](https://github.com/orsmo12/home-poker). The interface and the explanations are in Hebrew, because I built it for myself first.*
 
 ## What it does
 

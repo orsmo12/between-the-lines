@@ -57,7 +57,7 @@ On Windows you can double-click `start.bat`. Explanations by Claude are optional
 
 ## Status
 
-Early version, in active development. The interface is in Hebrew. Next: React support.
+Early version, in active development. The interface is in Hebrew. Supports Python, JavaScript, TypeScript and React.
 
 Designed and directed by [Or Smolarchik](https://github.com/orsmo12), built with Claude Code.
 
